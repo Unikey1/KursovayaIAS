@@ -1,0 +1,145 @@
+services:
+  # База данных
+  postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: fitness_admin
+      POSTGRES_PASSWORD: fitness_secret
+      POSTGRES_DB: fitness_club
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - fitness-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fitness_admin"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis для кеширования
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    networks:
+      - fitness-net
+
+  # Микросервис авторизации
+  auth-service:
+    build: ./auth-service
+    ports:
+      - "8001:8000"
+    environment:
+      DATABASE_URL: postgresql://fitness_admin:fitness_secret@postgres:5432/fitness_club
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: your_super_secret_jwt_key_change_in_production
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - fitness-net
+
+  # Микросервис абонементов
+  subscription-service:
+    build: ./subscription-service
+    ports:
+      - "8002:8000"
+    environment:
+      DATABASE_URL: postgresql://fitness_admin:fitness_secret@postgres:5432/fitness_club
+      REDIS_URL: redis://redis:6379/1
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - fitness-net
+
+  # Микросервис записи на тренировки
+  booking-service:
+    build: ./booking-service
+    ports:
+      - "8003:8000"
+    environment:
+      DATABASE_URL: postgresql://fitness_admin:fitness_secret@postgres:5432/fitness_club
+      REDIS_URL: redis://redis:6379/2
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - fitness-net
+
+  # Микросервис услуг и платежей
+  services-service:
+    build: ./services-service
+    ports:
+      - "8004:8000"
+    environment:
+      DATABASE_URL: postgresql://fitness_admin:fitness_secret@postgres:5432/fitness_club
+      REDIS_URL: redis://redis:6379/3
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - fitness-net
+
+  # Микросервис сотрудников
+  employees-service:
+    build: ./employees-service
+    ports:
+      - "8005:8000"
+    environment:
+      DATABASE_URL: postgresql://fitness_admin:fitness_secret@postgres:5432/fitness_club
+    depends_on:
+      - postgres
+    networks:
+      - fitness-net
+
+  # API Gateway
+  api-gateway:
+    image: nginx:alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf
+    depends_on:
+      - auth-service
+      - subscription-service
+      - booking-service
+      - services-service
+      - employees-service
+    networks:
+      - fitness-net
+
+  # Веб-фронтенд
+  web-frontend:
+    build: ./web-frontend
+    ports:
+      - "3000:80"
+    environment:
+      REACT_APP_API_URL: http://localhost:8080
+    volumes:
+      - ./web-frontend/src:/app/src
+    networks:
+      - fitness-net
+
+  # pgAdmin для управления БД
+  pgadmin:
+    image: dpage/pgadmin4
+    ports:
+      - "5050:80"
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@admin.com
+      PGADMIN_DEFAULT_PASSWORD: admin
+    networks:
+      - fitness-net
+
+networks:
+  fitness-net:
+    driver: bridge
+
+volumes:
+  postgres_data:
