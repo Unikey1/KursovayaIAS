@@ -1,3 +1,6 @@
+CREATE DATABASE fitness_admin;
+
+\c fitness_admin
 
 -- Клиенты (users)
 CREATE SCHEMA IF NOT EXISTS clients;

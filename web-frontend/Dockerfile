@@ -2,11 +2,11 @@ FROM node:18-alpine AS builder
 
 WORKDIR /app
 
-# Копируем package.json
+# Копируем package.json и package-lock.json
 COPY package*.json ./
 
-# Устанавливаем зависимости
-RUN npm install
+# Устанавливаем зависимости с legacy флагом
+RUN npm install --legacy-peer-deps
 
 # Копируем исходный код
 COPY . .
@@ -14,8 +14,11 @@ COPY . .
 # Собираем приложение
 RUN npm run build
 
-# Используем nginx для раздачи статики
+# Этап запуска
 FROM nginx:alpine
-COPY --from=0 /app/build /usr/share/nginx/html
+
+COPY --from=builder /app/build /usr/share/nginx/html
+
 EXPOSE 80
+
 CMD ["nginx", "-g", "daemon off;"]
