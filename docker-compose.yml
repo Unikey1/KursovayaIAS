@@ -33,7 +33,7 @@ services:
     ports:
       - "8001:8000"
     environment:
-      DATABASE_URL: postgresql://fitness_admin:fitness_secret@postgres:5432/fitness_club
+      DATABASE_URL: postgresql://fitness_admin:fitness_secret@postgres:5432/fitness_admin
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET: your_super_secret_jwt_key_change_in_production
     depends_on:
@@ -50,7 +50,7 @@ services:
     ports:
       - "8002:8000"
     environment:
-      DATABASE_URL: postgresql://fitness_admin:fitness_secret@postgres:5432/fitness_club
+      DATABASE_URL: postgresql://fitness_admin:fitness_secret@postgres:5432/fitness_admin
       REDIS_URL: redis://redis:6379/1
     depends_on:
       postgres:
@@ -66,7 +66,7 @@ services:
     ports:
       - "8003:8000"
     environment:
-      DATABASE_URL: postgresql://fitness_admin:fitness_secret@postgres:5432/fitness_club
+      DATABASE_URL: postgresql://fitness_admin:fitness_secret@postgres:5432/fitness_admin
       REDIS_URL: redis://redis:6379/2
     depends_on:
       postgres:
@@ -82,7 +82,7 @@ services:
     ports:
       - "8004:8000"
     environment:
-      DATABASE_URL: postgresql://fitness_admin:fitness_secret@postgres:5432/fitness_club
+      DATABASE_URL: postgresql://fitness_admin:fitness_secret@postgres:5432/fitness_admin
       REDIS_URL: redis://redis:6379/3
     depends_on:
       postgres:
@@ -98,7 +98,7 @@ services:
     ports:
       - "8005:8000"
     environment:
-      DATABASE_URL: postgresql://fitness_admin:fitness_secret@postgres:5432/fitness_club
+      DATABASE_URL: postgresql://fitness_admin:fitness_secret@postgres:5432/fitness_admin
     depends_on:
       postgres:
         condition: service_healthy

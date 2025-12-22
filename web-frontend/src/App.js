@@ -297,7 +297,7 @@ const App = () => {
       <div className="app">
         <nav className="navbar">
           <div className="nav-brand">
-            <Link to="/">🏋️ Фитнес-клуб "Энергия"</Link>
+            <Link to="/"> Фитнес-клуб "Энергия"</Link>
           </div>
           <div className="nav-links">
             <Link to="/">Главная</Link>

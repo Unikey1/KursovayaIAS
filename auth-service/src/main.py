@@ -17,7 +17,7 @@ app = FastAPI(
 )
 
 # Конфигурация
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://fitness_admin:fitness_secret@postgres:5432/fitness_club")
+DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://fitness_admin:fitness_secret@postgres:5432/fitness_admin")
 REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
 SECRET_KEY = os.getenv("JWT_SECRET", "development_secret_key_change_in_production")
 ALGORITHM = "HS256"

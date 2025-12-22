@@ -23,7 +23,7 @@
 </head>
 <body>
     <header>
-        <h1>🏋️ Фитнес-клуб "Энергия"</h1>
+        <h1>{EE} Фитнес-клуб "Энергия"</h1>
         <p>Личный кабинет клиента</p>
     </header>
     
@@ -63,10 +63,10 @@
                 const response = await fetch(url);
                 const data = await response.json();
                 document.getElementById(elementId).innerHTML = 
-                    `<span class="status status-up">✅ Работает: ${JSON.stringify(data)}</span>`;
+                    `<span class="status status-up"> ${JSON.stringify(data)}</span>`;
             } catch (error) {
                 document.getElementById(elementId).innerHTML = 
-                    `<span class="status status-down">❌ Ошибка: ${error.message}</span>`;
+                    `<span class="status status-down">${error.message}</span>`;
             }
         }
         
@@ -90,5 +90,6 @@
             document.getElementById('endpoints-list').appendChild(li);
         });
     </script>
+    <script type="module" src="/web-frontend/src/App.js"></script>
 </body>
 </html>

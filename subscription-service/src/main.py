@@ -1,11 +1,16 @@
 from fastapi import FastAPI, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from datetime import datetime, date, timedelta
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 import asyncpg
 import os
 import redis
 from enum import Enum
+from sqlalchemy import create_engine, Column, Integer
+from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import sessionmaker
+import json
 
 app = FastAPI(
     title="Subscription Service - Fitness Club",
@@ -13,18 +18,18 @@ app = FastAPI(
     version="1.0.0"
 )
 
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://fitness_admin:fitness_secret@postgres:5432/fitness_club")
+DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://fitness_admin:fitness_secret@postgres:5432/fitness_admin")
 REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/1")
 redis_client = redis.from_url(REDIS_URL)
 
 class SubscriptionTypeResponse(BaseModel):
     id: int
     name: str
-    description: Optional[str]
+    description: str
     duration_days: int
     price: float
-    max_entries: Optional[int]
-    zone_access: dict
+    max_entries: int
+    zone_access: str
     is_active: bool
 
 @app.on_event("startup")
@@ -62,7 +67,7 @@ async def get_subscription_types():
             types = await conn.fetch(
                 "SELECT * FROM subscriptions.subscription_types WHERE is_active = TRUE ORDER BY price"
             )
-            
+
             return [
                 SubscriptionTypeResponse(
                     id=t['id'],
@@ -75,39 +80,68 @@ async def get_subscription_types():
                     is_active=t['is_active']
                 ) for t in types
             ]
+    
     except Exception as e:
-        # Если таблицы ещё нет, вернём тестовые данные
-        return [
-            SubscriptionTypeResponse(
-                id=1,
-                name="Разовый",
-                description="Разовое посещение",
-                duration_days=1,
-                price=500.0,
-                max_entries=1,
-                zone_access={"gym": True},
-                is_active=True
-            ),
-            SubscriptionTypeResponse(
-                id=2,
-                name="Месячный",
-                description="Безлимит на месяц",
-                duration_days=30,
-                price=3000.0,
-                max_entries=None,
-                zone_access={"gym": True, "group": True},
-                is_active=True
-            )
-        ]
+        raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/test")
 def test_endpoint():
     return {"message": "Subscription service is working!"}
 
-# ========== ОСТАЛЬНОЙ ВАШ КОД (добавьте сюда оригинальный код) ==========
-
-# Добавьте сюда остальную часть вашего оригинального main.py
-# из файла main.py.backup, начиная с класса SubscriptionStatus и дальше
+@app.get("/test-db")
+async def test_database():
+    """Тестовый эндпоинт для диагностики БД"""
+    try:
+        async with app.state.pool.acquire() as conn:
+            # 1. Проверка подключения
+            db_name = await conn.fetchval("SELECT current_database()")
+            db_version = await conn.fetchval("SELECT version()")
+            
+            # 2. Проверка схем
+            schemas = await conn.fetch(
+                "SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg_%' AND nspname != 'information_schema'"
+            )
+            
+            # 3. Проверка таблиц в схеме subscriptions
+            tables_in_subscriptions = await conn.fetch(
+                "SELECT tablename FROM pg_tables WHERE schemaname = 'subscriptions'"
+            )
+            
+            # 4. Проверка структуры таблицы subscription_types (если существует)
+            table_columns = []
+            try:
+                table_columns = await conn.fetch(
+                    "SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = 'subscriptions' AND table_name = 'subscription_types'"
+                )
+            except:
+                pass
+            
+            # 5. Попробуем получить данные
+            test_data = []
+            try:
+                test_data = await conn.fetch("SELECT * FROM subscriptions.subscription_types LIMIT 5")
+            except Exception as table_error:
+                table_error_msg = str(table_error)
+            
+            return {
+                "database_connection": "success",
+                "database_name": db_name,
+                "postgres_version": db_version,
+                "schemas": [s['nspname'] for s in schemas],
+                "tables_in_subscriptions_schema": [t['tablename'] for t in tables_in_subscriptions],
+                "subscription_types_columns": [{"column": c['column_name'], "type": c['data_type']} for c in table_columns],
+                "test_data_count": len(test_data),
+                "test_data_sample": [dict(row) for row in test_data] if test_data else None,
+                "table_error": table_error_msg if 'table_error_msg' in locals() else None
+            }
+            
+    except Exception as e:
+        return {
+            "database_connection": "failed",
+            "error": str(e),
+            "database_url": DATABASE_URL,
+            "timestamp": datetime.utcnow().isoformat()
+        }
 
 class SubscriptionStatus(str, Enum):
     ACTIVE = "active"
@@ -115,15 +149,15 @@ class SubscriptionStatus(str, Enum):
     FROZEN = "frozen"
     CANCELLED = "cancelled"
 
-class SubscriptionTypeResponse(BaseModel):
-    id: int
-    name: str
-    description: Optional[str]
-    duration_days: int
-    price: float
-    max_entries: Optional[int]
-    zone_access: dict
-    is_active: bool
+# class SubscriptionTypeResponse(BaseModel):
+#     id: int
+#     name: str
+#     description: str
+#     duration_days: int
+#     price: float
+#     max_entries: Optional[int]
+#     zone_access: str
+#     is_active: bool
 
 class SubscriptionResponse(BaseModel):
     id: int
@@ -147,41 +181,41 @@ class RenewSubscriptionRequest(BaseModel):
     subscription_id: int
     client_id: int
 
-@app.on_event("startup")
-async def startup():
-    app.state.pool = await asyncpg.create_pool(DATABASE_URL)
+# @app.on_event("startup")
+# async def startup():
+#     app.state.pool = await asyncpg.create_pool(DATABASE_URL)
 
-@app.get("/subscription/types", 
-         response_model=List[SubscriptionTypeResponse],
-         summary="Получить типы абонементов",
-         description="Возвращает список всех доступных типов абонементов")
-async def get_subscription_types():
-    cache_key = "subscription_types:all"
-    cached = redis_client.get(cache_key)
+# @app.get("/subscription/types", 
+#          response_model=List[SubscriptionTypeResponse],
+#          summary="Получить типы абонементов",
+#          description="Возвращает список всех доступных типов абонементов")
+# async def get_subscription_types():
+#     cache_key = "subscription_types:all"
+#     cached = redis_client.get(cache_key)
     
-    if cached:
-        return [SubscriptionTypeResponse.parse_raw(item) for item in eval(cached)]
+#     if cached:
+#         return [SubscriptionTypeResponse.parse_raw(item) for item in eval(cached)]
     
-    async with app.state.pool.acquire() as conn:
-        types = await conn.fetch(
-            "SELECT * FROM subscriptions.subscription_types WHERE is_active = TRUE ORDER BY price"
-        )
+#     async with app.state.pool.acquire() as conn:
+#         types = await conn.fetch(
+#             "SELECT * FROM subscriptions.subscription_types WHERE is_active = TRUE ORDER BY price"
+#         )
         
-        result = [
-            SubscriptionTypeResponse(
-                id=t['id'],
-                name=t['name'],
-                description=t['description'],
-                duration_days=t['duration_days'],
-                price=float(t['price']),
-                max_entries=t['max_entries'],
-                zone_access=t['zone_access'],
-                is_active=t['is_active']
-            ) for t in types
-        ]
+#         result = [
+#             SubscriptionTypeResponse(
+#                 id=t['id'],
+#                 name=t['name'],
+#                 description=t['description'],
+#                 duration_days=t['duration_days'],
+#                 price=float(t['price']),
+#                 max_entries=t['max_entries'],
+#                 zone_access=t['zone_access'],
+#                 is_active=t['is_active']
+#             ) for t in types
+#         ]
         
-        redis_client.setex(cache_key, 3600, str([item.dict() for item in result]))
-        return result
+#         redis_client.setex(cache_key, 3600, str([item.dict() for item in result]))
+#         return result
 
 @app.get("/subscription/types/{type_id}",
          response_model=SubscriptionTypeResponse,
@@ -473,23 +507,23 @@ async def check_subscription_entries(subscription_id: int):
             "is_unlimited": entries_limit is None
         }
 
-@app.get("/health",
-         summary="Проверка здоровья сервиса")
-async def health_check():
-    try:
-        async with app.state.pool.acquire() as conn:
-            await conn.execute("SELECT 1")
+# @app.get("/health",
+#          summary="Проверка здоровья сервиса")
+# async def health_check():
+#     try:
+#         async with app.state.pool.acquire() as conn:
+#             await conn.execute("SELECT 1")
         
-        redis_client.ping()
+#         redis_client.ping()
         
-        return {
-            "status": "healthy",
-            "database": "connected",
-            "redis": "connected",
-            "timestamp": datetime.utcnow().isoformat()
-        }
-    except Exception as e:
-        raise HTTPException(status_code=503, detail=f"Service unhealthy: {str(e)}")
+#         return {
+#             "status": "healthy",
+#             "database": "connected",
+#             "redis": "connected",
+#             "timestamp": datetime.utcnow().isoformat()
+#         }
+#     except Exception as e:
+#         raise HTTPException(status_code=503, detail=f"Service unhealthy: {str(e)}")
 
 if __name__ == "__main__":
     import uvicorn
