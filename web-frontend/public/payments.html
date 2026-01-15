@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>История платежей - Фитнес-клуб</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        body {
+            background: #f5f7fa;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .header h1 {
+            font-size: 24px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .back-btn {
+            background: rgba(255,255,255,0.2);
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: background 0.3s;
+        }
+
+        .back-btn:hover {
+            background: rgba(255,255,255,0.3);
+        }
+
+        .client-info {
+            padding: 15px 20px;
+            background: #f8f9fa;
+            border-bottom: 1px solid #eee;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .client-info span {
+            font-weight: 500;
+            color: #333;
+        }
+
+        .refresh-btn {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 8px 15px;
+            border-radius: 6px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 14px;
+        }
+
+        .payments-list {
+            padding: 20px;
+        }
+
+        .payments-header {
+            display: grid;
+            grid-template-columns: 2fr 1fr 1fr 1fr;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 8px 8px 0 0;
+            font-weight: 600;
+            color: #333;
+            border-bottom: 2px solid #e9ecef;
+        }
+
+        .payment-item {
+            display: grid;
+            grid-template-columns: 2fr 1fr 1fr 1fr;
+            padding: 15px;
+            border-bottom: 1px solid #eee;
+            transition: background 0.2s;
+        }
+
+        .payment-item:hover {
+            background: #f8f9fa;
+        }
+
+        .payment-item:last-child {
+            border-bottom: none;
+        }
+
+        .payment-date {
+            color: #666;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .payment-amount {
+            font-weight: 600;
+            font-size: 16px;
+        }
+
+        .payment-amount.positive {
+            color: #4CAF50;
+        }
+
+        .payment-amount.negative {
+            color: #f44336;
+        }
+
+        .payment-type {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: #666;
+        }
+
+        .payment-status {
+            padding: 4px 10px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            display: inline-block;
+        }
+
+        .status-completed {
+            background: #d4edda;
+            color: #155724;
+        }
+
+        .status-pending {
+            background: #fff3cd;
+            color: #856404;
+        }
+
+        .status-failed {
+            background: #f8d7da;
+            color: #721c24;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+            font-size: 16px;
+        }
+
+        .loading i {
+            margin-right: 10px;
+        }
+
+        .error {
+            text-align: center;
+            padding: 40px;
+            color: #f44336;
+        }
+
+        .error i {
+            margin-right: 10px;
+        }
+
+        .empty {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+        }
+
+        .empty i {
+            font-size: 48px;
+            margin-bottom: 15px;
+            color: #ddd;
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 15px;
+            margin-bottom: 20px;
+            padding: 0 20px;
+        }
+
+        .stat-card {
+            background: white;
+            border: 1px solid #e9ecef;
+            border-radius: 8px;
+            padding: 15px;
+            text-align: center;
+        }
+
+        .stat-card h3 {
+            font-size: 14px;
+            color: #666;
+            margin-bottom: 8px;
+        }
+
+        .stat-card .value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #333;
+        }
+
+        .total-amount {
+            color: #4CAF50;
+        }
+
+        @media (max-width: 768px) {
+            .payments-header,
+            .payment-item {
+                grid-template-columns: 1fr;
+                gap: 10px;
+            }
+            
+            .stats {
+                grid-template-columns: 1fr;
+            }
+            
+            .payment-item {
+                padding: 12px;
+                border: 1px solid #eee;
+                border-radius: 8px;
+                margin-bottom: 10px;
+            }
+            
+            .payments-header {
+                display: none;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>
+                <i class="fas fa-credit-card"></i>
+                История платежей
+            </h1>
+            <button onclick="goBack()" class="back-btn">
+                <i class="fas fa-arrow-left"></i>
+                Назад
+            </button>
+        </div>
+
+        <div class="client-info">
+            <div>
+                <span id="clientName">Клиент </span>
+                <span id="clientId"></span>
+            </div>
+            <button onclick="loadPayments()" class="refresh-btn">
+                <i class="fas fa-sync-alt"></i>
+                Обновить
+            </button>
+        </div>
+
+        <div class="stats">
+            <div class="stat-card">
+                <h3>Всего платежей</h3>
+                <div class="value" id="totalCount">0</div>
+            </div>
+            <div class="stat-card">
+                <h3>Общая сумма</h3>
+                <div class="value total-amount" id="totalAmount">0 ₽</div>
+            </div>
+            <div class="stat-card">
+                <h3>Последний платеж</h3>
+                <div class="value" id="lastPayment">-</div>
+            </div>
+        </div>
+
+        <div class="payments-list">
+            <div class="payments-header">
+                <div>Дата и время</div>
+                <div>Сумма</div>
+                <div>Тип оплаты</div>
+                <div>Статус</div>
+            </div>
+
+            <div id="paymentsContainer">
+                <div class="loading">
+                    <i class="fas fa-spinner fa-spin"></i>
+                    Загрузка платежей...
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Проверка авторизации
+        const token = localStorage.getItem('token');
+        const user = JSON.parse(localStorage.getItem('user') || '{}');
+        
+        if (!token || !user.id) {
+            window.location.href = 'login.html';
+            throw new Error("Пользователь не авторизован");
+        }
+
+        // Конфигурация API
+        const API_BASE = 'http://localhost:8080'; // API Gateway
+        
+        // Функция для выполнения запросов с обработкой ошибок
+        async function makeRequest(url, options = {}) {
+            try {
+                const response = await fetch(url, {
+                    ...options,
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${token}`,
+                        ...options.headers
+                    }
+                });
+                
+                if (!response.ok) {
+                    let errorMessage = `HTTP ${response.status}`;
+                    try {
+                        const errorData = await response.json();
+                        errorMessage = errorData.detail || errorData.message || errorMessage;
+                    } catch (e) {
+                        // Не удалось распарсить JSON
+                    }
+                    throw new Error(errorMessage);
+                }
+                
+                return await response.json();
+            } catch (error) {
+                console.error('Request error:', error);
+                throw error;
+            }
+        }
+        
+        // Глобальные переменные
+        let payments = [];
+    
+        // Загрузка платежей
+        async function loadPayments() {
+            try {
+                
+                // Обновляем отображение ID клиента
+                document.getElementById('clientId').textContent = `${user.full_name}`;
+                
+                // Показываем загрузку
+                document.getElementById('paymentsContainer').innerHTML = `
+                    <div class="loading">
+                        <i class="fas fa-spinner fa-spin"></i>
+                        Загрузка платежей...
+                    </div>
+                `;
+
+                const response = await fetch(
+                    `http://localhost:8004/payments/client/${user.id}`,
+                    {
+                        method: 'GET',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        }
+                    }
+                );
+
+                if (!response.ok) {
+                    throw new Error(`Ошибка HTTP: ${response.status}`);
+                }
+
+                let data = await response.json();
+                
+                // Обрабатываем возможные форматы ответа
+                if (!Array.isArray(data)) {
+                    if (data && data.payments) {
+                        data = data.payments;
+                    } else if (data && data.data) {
+                        data = data.data;
+                    } else if (data && typeof data === 'object') {
+                        data = Object.values(data);
+                    } else {
+                        data = [];
+                    }
+                }
+                
+                payments = data;
+                
+                // Если платежей нет
+                if (!payments.length) {
+                    document.getElementById('paymentsContainer').innerHTML = `
+                        <div class="empty">
+                            <i class="fas fa-receipt"></i>
+                            <p>Платежей не найдено</p>
+                        </div>
+                    `;
+                    updateStats();
+                    return;
+                }
+                
+                // Сортируем по дате (новые сверху)
+                payments.sort((a, b) => new Date(b.payment_date) - new Date(a.payment_date));
+                
+                renderPayments();
+                updateStats();
+
+            } catch (error) {
+                console.error('Ошибка загрузки платежей:', error);
+                document.getElementById('paymentsContainer').innerHTML = `
+                    <div class="error">
+                        <i class="fas fa-exclamation-triangle"></i>
+                        Ошибка загрузки платежей
+                    </div>
+                `;
+            }
+        }
+
+        // Отображение платежей
+        function renderPayments() {
+            const container = document.getElementById('paymentsContainer');
+            
+            const paymentsHtml = payments.map(payment => {
+                const originalDate = new Date(payment.payment_date);
+                const modifiedDate = new Date(originalDate.getTime() + (5 * 60 * 60 * 1000));
+
+                const date = formatDateTime(modifiedDate);
+
+                const amount = payment.amount || 0;
+                const paymentType = getPaymentTypeText(payment.payment_type);
+                const paymentTypeIcon = getPaymentTypeIcon(payment.payment_type);
+                const status = getStatusText(payment.status);
+                const statusClass = getStatusClass(payment.status);
+                
+                return `
+                    <div class="payment-item">
+                        <div class="payment-date">
+                            <i class="far fa-calendar-alt"></i>
+                            ${date}
+                        </div>
+                        <div class="payment-amount ${amount >= 0 ? 'positive' : 'negative'}">
+                            ${amount >= 0 ? '+' : ''}${amount.toFixed(2)} ₽
+                        </div>
+                        <div class="payment-type">
+                            ${paymentTypeIcon}
+                            ${paymentType}
+                        </div>
+                        <div>
+                            <span class="payment-status ${statusClass}">
+                                ${status}
+                            </span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+            
+            container.innerHTML = paymentsHtml;
+        }
+
+        // Обновление статистики
+        function updateStats() {
+            // Общее количество
+            document.getElementById('totalCount').textContent = payments.length;
+            
+            // Общая сумма
+            const totalAmount = payments.reduce((sum, p) => sum + (p.amount || 0), 0);
+            document.getElementById('totalAmount').textContent = `${totalAmount.toFixed(2)} ₽`;
+            
+            // Дата последнего платежа
+            if (payments.length > 0) {
+                const lastPayment = payments[0]; // Уже отсортированы
+                const lastDate = formatDate(lastPayment.payment_date);
+                document.getElementById('lastPayment').textContent = lastDate;
+            } else {
+                document.getElementById('lastPayment').textContent = '-';
+            }
+        }
+
+        // Вспомогательные функции
+        function formatDateTime(dateString) {
+            if (!dateString) return '-';
+            
+            const date = new Date(dateString);
+            if (isNaN(date.getTime())) return '-';
+            
+            return date.toLocaleString('ru-RU', {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
+            });
+        }
+
+        function formatDate(dateString) {
+            if (!dateString) return '-';
+            
+            const date = new Date(dateString);
+            if (isNaN(date.getTime())) return '-';
+            
+            return date.toLocaleDateString('ru-RU', {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric'
+            });
+        }
+
+        function getStatusText(status) {
+            const statusMap = {
+                'completed': 'Успешно',
+                'pending': 'Ожидание',
+                'failed': 'Ошибка',
+                'success': 'Успешно',
+                'waiting': 'Ожидание',
+                'error': 'Ошибка'
+            };
+            return statusMap[status] || status || 'Неизвестно';
+        }
+
+        function getStatusClass(status) {
+            const classMap = {
+                'completed': 'status-completed',
+                'pending': 'status-pending',
+                'failed': 'status-failed',
+                'success': 'status-completed',
+                'waiting': 'status-pending',
+                'error': 'status-failed'
+            };
+            return classMap[status] || 'status-pending';
+        }
+
+        function getPaymentTypeText(type) {
+            const typeMap = {
+                'card': 'Карта',
+                'cash': 'Наличные',
+                'online': 'Онлайн',
+                'transfer': 'Перевод',
+                'credit_card': 'Кредитная карта',
+                'debit_card': 'Дебетовая карта'
+            };
+            return typeMap[type] || type || 'Неизвестно';
+        }
+
+        function getPaymentTypeIcon(type) {
+            const iconMap = {
+                'card': '<i class="fas fa-credit-card"></i>',
+                'cash': '<i class="fas fa-money-bill"></i>',
+                'online': '<i class="fas fa-globe"></i>',
+                'transfer': '<i class="fas fa-exchange-alt"></i>',
+                'credit_card': '<i class="fas fa-credit-card"></i>',
+                'debit_card': '<i class="fas fa-credit-card"></i>'
+            };
+            return iconMap[type] || '<i class="fas fa-wallet"></i>';
+        }
+
+        // Навигация
+        function goBack() {
+            window.history.back();
+        }
+
+        // Инициализация
+        document.addEventListener('DOMContentLoaded', function() {
+            loadPayments();
+        });
+
+        // Глобальные функции
+        window.loadPayments = loadPayments;
+        window.goBack = goBack;
+
+        // Загружаем данные при загрузке страницы
+        window.addEventListener('load', () => {
+            loadPayments();
+        });
+    </script>
+</body>
+</html>

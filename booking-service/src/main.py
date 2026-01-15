@@ -1,42 +1,48 @@
-from fastapi import FastAPI, HTTPException, Query
-from pydantic import BaseModel
-from datetime import datetime, date, timedelta
+from fastapi import FastAPI, HTTPException, Query, Request 
+from pydantic import BaseModel, validator
+from datetime import datetime, date, timedelta, timezone
 from typing import List, Optional
+from dateutil import tz
 import asyncpg
 import os
 import redis
+import json
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.encoders import jsonable_encoder
 
 app = FastAPI()
 
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://fitness_admin:fitness_secret@postgres:5432/fitness_club")
+# Настройка CORS с более широкими настройками
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Для разработки разрешаем все origins
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+    expose_headers=["*"],
+    max_age=3600,
+)
+
+# Добавьте обработчик OPTIONS для всех путей
+@app.options("/{path:path}")
+async def options_handler(path: str):
+    return JSONResponse(
+        status_code=200,
+        headers={
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+            "Access-Control-Allow-Headers": "*",
+        }
+    )
+
+
+DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://fitness_admin:fitness_secret@postgres:5432/fitness_admin")
 REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/2")
 
 @app.get("/")
 def root():
     return {"service": "Booking Service", "status": "running"}
-
-@app.get("/health")
-def health_check():
-    return {"status": "healthy", "timestamp": datetime.now().isoformat()}
-
-@app.get("/workout-types")
-def get_workout_types():
-    """Получить типы тренировок - ЭТОТ ENDPOINT ВЫ ИСКАЛИ!"""
-    return [
-        {"id": 1, "name": "Йога", "description": "Расслабляющая практика", "difficulty": "начальный"},
-        {"id": 2, "name": "Кроссфит", "description": "Высокоинтенсивная тренировка", "difficulty": "продвинутый"},
-        {"id": 3, "name": "Пилатес", "description": "Укрепление мышц кора", "difficulty": "средний"}
-    ]
-
-@app.get("/test")
-def test():
-    return {"message": "Booking service working!"}
-
-    workout_type: str
-    employee_id: int
-    start_time: datetime
-    duration_minutes: int = 60
-    notes: Optional[str] = None
 
 class WorkoutCreate(BaseModel):
     workout_type: str
@@ -44,6 +50,19 @@ class WorkoutCreate(BaseModel):
     start_time: datetime
     duration_minutes: int = 60
     notes: Optional[str] = None
+
+    @validator('start_time')
+    def ensure_timezone(cls, v):
+        """Конвертируем время из локального в UTC для хранения в БД"""
+        # Если время приходит как строка "2025-12-30T15:00:00.000Z"
+        if v.tzinfo is None:
+            # Предполагаем, что время на фронтенде в местном часовом поясе
+            # Конвертируем в UTC
+            local_tz = tz.gettz('Asia/Yekaterinburg') 
+            v = v.replace(tzinfo=local_tz)
+        
+        # Конвертируем в UTC для хранения в БД
+        return v.astimezone(timezone.utc)
 
 class WorkoutResponse(BaseModel):
     id: int
@@ -58,25 +77,11 @@ class WorkoutResponse(BaseModel):
     notes: Optional[str]
     created_at: datetime
 
-class EntryLogCreate(BaseModel):
-    client_id: int
-    zone_type: str
-    subscription_id: Optional[int] = None
-
-class EntryLogResponse(BaseModel):
-    id: int
-    client_id: int
-    client_name: Optional[str]
-    zone_type: str
-    entry_time: datetime
-    exit_time: Optional[datetime]
-    is_entry: bool
-    subscription_id: Optional[int]
-    duration_minutes: Optional[int]
-
 @app.on_event("startup")
 async def startup():
     app.state.pool = await asyncpg.create_pool(DATABASE_URL)
+    # Инициализируем Redis клиент
+    app.state.redis_client = redis.from_url(REDIS_URL, decode_responses=True)
 
 # ==================== РАСПИСАНИЕ ====================
 
@@ -84,7 +89,7 @@ async def startup():
           status_code=201,
           summary="Создать запись в расписании",
           description="Создание новой записи на тренировку для клиента")
-async def create_workout(workout: WorkoutCreate, client_id: int = Query(...)):
+async def create_workout(workout: WorkoutCreate, client_id: int = Query(...), service_id: Optional[int] = Query(None)):
     async with app.state.pool.acquire() as conn:
         async with conn.transaction():
             # Проверяем активный абонемент клиента
@@ -101,44 +106,50 @@ async def create_workout(workout: WorkoutCreate, client_id: int = Query(...)):
                     status_code=400,
                     detail="У клиента нет активного абонемента или превышен лимит посещений"
                 )
+
+            workout_start_utc = workout.start_time
+            workout_start_naive = workout_start_utc.replace(tzinfo=None)
             
-            # Проверяем доступность тренера
+            # Проверяем занятость тренера - передаем naive datetime
             employee_busy = await conn.fetchrow("""
                 SELECT COUNT(*) as count FROM schedule.workouts 
                 WHERE employee_id = $1 
                 AND start_time <= $2 AND end_time >= $2
                 AND status != 'cancelled'
-            """, workout.employee_id, workout.start_time)
+            """, workout.employee_id, workout_start_naive)
             
-            if employee_busy['count'] > 0:
+            if employee_busy and employee_busy['count'] > 0:
                 raise HTTPException(
                     status_code=400, 
                     detail="Тренер занят в это время"
                 )
             
-            # Проверяем доступность клиента
+            # Проверяем занятость клиента
             client_busy = await conn.fetchrow("""
                 SELECT COUNT(*) as count FROM schedule.workouts 
                 WHERE client_id = $1 
                 AND start_time <= $2 AND end_time >= $2
                 AND status != 'cancelled'
-            """, client_id, workout.start_time)
+            """, client_id, workout_start_naive)
             
-            if client_busy['count'] > 0:
+            if client_busy and client_busy['count'] > 0:
                 raise HTTPException(
                     status_code=400, 
                     detail="Клиент уже записан на тренировку в это время"
                 )
             
-            end_time = workout.start_time + timedelta(minutes=workout.duration_minutes)
+            # Вычисляем end_time
+            end_time = workout_start_utc + timedelta(minutes=workout.duration_minutes)
+            end_time_naive = end_time.replace(tzinfo=None)
             
+            # Вставляем запись с service_id
             new_workout = await conn.fetchrow("""
                 INSERT INTO schedule.workouts 
-                (workout_type, employee_id, client_id, start_time, end_time, notes, status, created_at)
-                VALUES ($1, $2, $3, $4, $5, $6, 'scheduled', CURRENT_TIMESTAMP)
+                (workout_type, employee_id, client_id, start_time, end_time, status, notes, created_at, service_id)
+                VALUES ($1, $2, $3, $4, $5, 'scheduled', $6, CURRENT_TIMESTAMP, $7)
                 RETURNING id, created_at
             """, workout.workout_type, workout.employee_id, 
-               client_id, workout.start_time, end_time, workout.notes)
+               client_id, workout_start_naive, end_time_naive, workout.notes, service_id)
             
             # Получаем имена для ответа
             employee = await conn.fetchrow(
@@ -151,20 +162,39 @@ async def create_workout(workout: WorkoutCreate, client_id: int = Query(...)):
                 client_id
             )
             
-            # Очищаем кеш
-            redis_client.delete(f"schedule:client:{client_id}")
-            redis_client.delete(f"schedule:employee:{workout.employee_id}")
+            # Получаем информацию об услуге, если service_id указан
+            service_info = None
+            if service_id:
+                service_info = await conn.fetchrow(
+                    "SELECT name, price, duration_minutes FROM services.services WHERE id = $1",
+                    service_id
+                )
             
-            return {
+            local_tz = tz.gettz('Asia/Yekaterinburg')
+            start_time_local = workout_start_utc.astimezone(local_tz)
+            end_time_local = end_time_naive.replace(tzinfo=timezone.utc).astimezone(local_tz)
+
+            response_data = {
                 "message": "Тренировка успешно запланирована",
                 "workout_id": new_workout['id'],
                 "workout_type": workout.workout_type,
                 "employee_name": employee['full_name'] if employee else "Неизвестный тренер",
                 "client_name": client['full_name'] if client else "Неизвестный клиент",
-                "start_time": workout.start_time.isoformat(),
+                "start_time": workout_start_utc.isoformat(),
                 "end_time": end_time.isoformat(),
                 "created_at": new_workout['created_at'].isoformat()
             }
+            
+            # Добавляем информацию об услуге, если она есть
+            if service_info:
+                response_data["service"] = {
+                    "id": service_id,
+                    "name": service_info['name'],
+                    "price": float(service_info['price']) if service_info['price'] else 0.0,
+                    "duration_minutes": service_info['duration_minutes']
+                }
+            
+            return response_data
 
 @app.get("/schedule/client/{client_id}",
          response_model=List[WorkoutResponse],
@@ -177,32 +207,49 @@ async def get_client_schedule(
     status: Optional[str] = None
 ):
     cache_key = f"schedule:client:{client_id}:{date_from}:{date_to}:{status}"
-    cached = redis_client.get(cache_key)
-    
+    cached = app.state.redis_client.get(cache_key)
+
     if cached:
-        return [WorkoutResponse.parse_raw(item) for item in eval(cached)]
+        # Безопасная десериализация из JSON
+        try:
+            cached_data = json.loads(cached)
+            return [WorkoutResponse.parse_obj(item) for item in cached_data]
+        except json.JSONDecodeError as e:
+            # Если данные повреждены, игнорируем кэш
+            app.logger.error(f"Ошибка десериализации кэша: {e}")
     
     async with app.state.pool.acquire() as conn:
         query = """
-            SELECT w.*, 
-                   e.full_name as employee_name,
-                   c.full_name as client_name
+            SELECT 
+                w.id,
+                w.workout_type,
+                w.employee_id,
+                w.status,
+                w.notes,
+                w.created_at,
+                w.service_id,
+                w.client_id,
+                w.start_time,
+                w.end_time,
+                e.full_name as employee_name,
+                c.full_name as client_name
             FROM schedule.workouts w
             LEFT JOIN employees.employees e ON w.employee_id = e.id
             LEFT JOIN clients.clients c ON w.client_id = c.id
             WHERE w.client_id = $1
         """
+        
         params = [client_id]
         param_counter = 2
         
         if date_from:
-            query += f" AND w.start_time >= ${param_counter}"
+            query += f" AND w.start_time >= ${param_counter}::date"
             params.append(date_from)
             param_counter += 1
         
         if date_to:
-            query += f" AND w.start_time < ${param_counter}"
-            params.append(date_to + timedelta(days=1))
+            query += f" AND w.start_time < (${param_counter}::date + interval '1 day')"
+            params.append(date_to)
             param_counter += 1
         
         if status:
@@ -213,6 +260,7 @@ async def get_client_schedule(
         
         workouts = await conn.fetch(query, *params)
         
+        # Формируем ответ
         result = [
             WorkoutResponse(
                 id=w['id'],
@@ -221,6 +269,7 @@ async def get_client_schedule(
                 employee_name=w['employee_name'],
                 client_id=w['client_id'],
                 client_name=w['client_name'],
+                service_id=w['service_id'],
                 start_time=w['start_time'],
                 end_time=w['end_time'],
                 status=w['status'],
@@ -229,53 +278,12 @@ async def get_client_schedule(
             ) for w in workouts
         ]
         
-        redis_client.setex(cache_key, 180, str([item.dict() for item in result]))
+        # Сохраняем в кэш с использованием jsonable_encoder для корректной сериализации datetime
+        # Используем json.dumps вместо str()
+        cache_data = json.dumps(jsonable_encoder([item.dict() for item in result]))
+        app.state.redis_client.setex(cache_key, 10, cache_data)
+        
         return result
-
-@app.get("/schedule/employee/{employee_id}",
-         response_model=List[WorkoutResponse],
-         summary="Получить расписание сотрудника",
-         description="Возвращает расписание тренировок для указанного сотрудника")
-async def get_employee_schedule(
-    employee_id: int,
-    date_from: date = Query(default_factory=lambda: date.today()),
-    date_to: date = Query(default_factory=lambda: date.today() + timedelta(days=7))
-):
-    async with app.state.pool.acquire() as conn:
-        # Проверяем существование сотрудника
-        employee = await conn.fetchrow(
-            "SELECT full_name FROM employees.employees WHERE id = $1",
-            employee_id
-        )
-        
-        if not employee:
-            raise HTTPException(status_code=404, detail="Сотрудник не найден")
-        
-        workouts = await conn.fetch("""
-            SELECT w.*, c.full_name as client_name
-            FROM schedule.workouts w
-            LEFT JOIN clients.clients c ON w.client_id = c.id
-            WHERE w.employee_id = $1 
-            AND w.start_time >= $2 
-            AND w.start_time < $3 + interval '1 day'
-            ORDER BY w.start_time
-        """, employee_id, date_from, date_to)
-        
-        return [
-            WorkoutResponse(
-                id=w['id'],
-                workout_type=w['workout_type'],
-                employee_id=w['employee_id'],
-                employee_name=employee['full_name'],
-                client_id=w['client_id'],
-                client_name=w['client_name'],
-                start_time=w['start_time'],
-                end_time=w['end_time'],
-                status=w['status'],
-                notes=w['notes'],
-                created_at=w['created_at']
-            ) for w in workouts
-        ]
 
 @app.post("/schedule/{workout_id}/cancel",
           summary="Отменить запись на тренировку",
@@ -294,12 +302,32 @@ async def cancel_workout(workout_id: int, client_id: int = Query(...)):
             if not workout:
                 raise HTTPException(status_code=404, detail="Тренировка не найдена или вы не являетесь ее участником")
             
-            # Проверяем можно ли отменить (минимум за 2 часа до начала)
-            time_until_workout = workout['start_time'] - datetime.now()
-            if time_until_workout < timedelta(hours=2):
+            workout_start = workout['start_time']
+            
+            # Если время naive (без часового пояса), добавляем UTC
+            if workout_start.tzinfo is None:
+                workout_start_utc = workout_start.replace(tzinfo=timezone.utc)
+            else:
+                # Если уже aware, конвертируем в UTC
+                workout_start_utc = workout_start.astimezone(timezone.utc)
+            
+            # Используем aware datetime.now() с часовым поясом UTC
+            now_utc = datetime.now(timezone.utc)
+            
+            # Рассчитываем разницу времени
+            time_until_workout = workout_start_utc - now_utc
+
+            if time_until_workout.total_seconds() < 2 * 3600:  # 2 часа в секундах
                 raise HTTPException(
                     status_code=400,
                     detail="Нельзя отменить тренировку менее чем за 2 часа до начала"
+                )
+            
+            # Проверяем, не была ли тренировка уже отменена
+            if workout['status'] == 'cancelled':
+                raise HTTPException(
+                    status_code=400,
+                    detail="Тренировка уже отменена"
                 )
             
             # Отменяем тренировку
@@ -309,90 +337,141 @@ async def cancel_workout(workout_id: int, client_id: int = Query(...)):
                 WHERE id = $1
             """, workout_id)
             
-            # Очищаем кеш
-            redis_client.delete(f"schedule:client:{client_id}")
-            redis_client.delete(f"schedule:employee:{workout['employee_id']}")
-            
             return {
                 "message": "Тренировка успешно отменена",
                 "workout_id": workout_id,
                 "workout_type": workout['workout_type'],
                 "employee_name": workout['employee_name'],
-                "original_time": workout['start_time'].isoformat()
+                "original_time": workout_start_utc.isoformat()
             }
 
-@app.get("/schedule/available-slots",
-         summary="Получить доступные слоты для записи",
-         description="Возвращает свободные временные слоты для записи на тренировки")
+@app.get("/schedule/available-slots")
 async def get_available_slots(
     employee_id: Optional[int] = None,
     date_from: date = Query(default_factory=lambda: date.today()),
-    date_to: date = Query(default_factory=lambda: date.today() + timedelta(days=7))
+    date_to: date = Query(default_factory=lambda: date.today() + timedelta(days=2))
 ):
+    from dateutil import tz
+    
+    # Определяем часовой пояс Екатеринбурга
+    ekaterinburg_tz = tz.gettz('Asia/Yekaterinburg')
+    
     async with app.state.pool.acquire() as conn:
-        # Получаем всех тренеров или конкретного
+        # 1. Получаем тренеров (фильтр по позиции)
         if employee_id:
             employees = await conn.fetch(
-                "SELECT id, full_name, position FROM employees.employees WHERE id = $1 AND is_active = TRUE",
+                "SELECT id, full_name, position, work_days FROM employees.employees WHERE id = $1",
                 employee_id
             )
         else:
-            employees = await conn.fetch(
-                "SELECT id, full_name, position FROM employees.employees WHERE is_active = TRUE AND position LIKE '%тренер%' ORDER BY full_name"
-            )
+            # Ищем любые позиции связанные с тренировками
+            employees = await conn.fetch("""\
+                SELECT id, full_name, position, work_days 
+                FROM employees.employees 
+                WHERE position ILIKE ANY(ARRAY['%тренер%', '%инструктор%', '%coach%', '%инстр%'])
+                ORDER BY full_name
+            """)
         
         if not employees:
             raise HTTPException(status_code=404, detail="Тренеры не найдены")
         
-        # Предполагаем рабочий день с 8:00 до 22:00, слоты по 1 часу
         available_slots = []
-        
+        # Используем локальное время для сравнения
+        current_time_local = datetime.now(ekaterinburg_tz)
+
         for employee in employees:
-            # Получаем занятые слоты тренера
-            booked_slots = await conn.fetch("""
+            # 2. Получаем занятые слоты тренера
+            booked_slots = await conn.fetch("""\
                 SELECT start_time, end_time 
                 FROM schedule.workouts 
                 WHERE employee_id = $1 
-                AND start_time >= $2 
-                AND start_time < $3 + interval '1 day'
+                AND start_time >= $2::date 
+                AND start_time < ($3::date + interval '1 day')
                 AND status = 'scheduled'
                 ORDER BY start_time
             """, employee['id'], date_from, date_to)
             
-            # Генерируем все возможные слоты
+            # 3. Генерируем все возможные слоты
             current_date = date_from
             while current_date <= date_to:
-                # Проверяем рабочий ли это день для сотрудника
-                day_of_week = current_date.strftime('%a').lower()  # 'mon', 'tue', etc.
+                if current_date < current_time_local.date():
+                    current_date += timedelta(days=1)
+                    continue
                 
-                # Получаем рабочие дни сотрудника
-                employee_data = await conn.fetchrow(
-                    "SELECT work_days FROM employees.employees WHERE id = $1",
-                    employee['id']
-                )
+                # Для сегодняшнего дня - фильтруем по времени
+                is_today = current_date == current_time_local.date()
+
+                # ВАЖНО: Игнорируем проверку work_days если NULL
+                work_days_list = employee['work_days']
                 
-                if employee_data and day_of_week in employee_data['work_days']:
-                    # Рабочие часы: с 8:00 до 22:00
-                    for hour in range(8, 22):
-                        slot_start = datetime.combine(current_date, datetime.min.time()) + timedelta(hours=hour)
-                        slot_end = slot_start + timedelta(hours=1)
+                # Если work_days NULL или пустой - считаем все дни рабочими
+                if work_days_list is None:
+                    is_working_day = True
+                else:
+                    # Проверяем формат work_days
+                    day_of_week = current_date.strftime('%a').lower()
+                    try:
+                        # Пытаемся распарсить JSON
+                        if isinstance(work_days_list, str):
+                            parsed_days = json.loads(work_days_list)
+                        else:
+                            parsed_days = work_days_list
+                        
+                        if parsed_days and len(parsed_days) > 0:
+                            is_working_day = day_of_week in parsed_days
+                        else:
+                            is_working_day = True  # Пустой список = все дни
+                    except:
+                        # Если не JSON, считаем все дни рабочими
+                        is_working_day = True
+                
+                if is_working_day:
+                    for hour in range(8, 21, 3):
+                        # Создаем слот в локальном времени
+                        slot_start_local = datetime.combine(current_date, datetime.min.time()) + timedelta(hours=hour)
+                        slot_start_local = slot_start_local.replace(tzinfo=ekaterinburg_tz)
+                        
+                        # ФИЛЬТР ПРОШЕДШИХ СЛОТОВ ДЛЯ СЕГОДНЯ
+                        if is_today and slot_start_local < current_time_local:
+                            continue  # Пропускаем прошедшие слоты
+                        
+                        # Конвертируем в UTC для проверки в БД
+                        slot_start_utc = slot_start_local.astimezone(timezone.utc)
+                        slot_end_utc = slot_start_utc + timedelta(hours=2)
                         
                         # Проверяем не занят ли слот
                         slot_available = True
                         for booked in booked_slots:
-                            if not (slot_end <= booked['start_time'] or slot_start >= booked['end_time']):
+                            booked_start = booked['start_time']
+                            booked_end = booked['end_time']
+                            
+                            # Проверяем, является ли время из БД aware или naive
+                            if booked_start.tzinfo is None:
+                                # Если naive, считаем что это UTC
+                                booked_start_utc = booked_start.replace(tzinfo=timezone.utc)
+                                booked_end_utc = booked_end.replace(tzinfo=timezone.utc)
+                            else:
+                                # Если aware, конвертируем в UTC
+                                booked_start_utc = booked_start.astimezone(timezone.utc)
+                                booked_end_utc = booked_end.astimezone(timezone.utc)
+                            
+                            # Проверка пересечения интервалов
+                            if (slot_start_utc < booked_end_utc and slot_end_utc > booked_start_utc):
                                 slot_available = False
                                 break
                         
                         if slot_available:
+                            slot_end_local = slot_start_local + timedelta(hours=2)
+                            
                             available_slots.append({
                                 "employee_id": employee['id'],
                                 "employee_name": employee['full_name'],
                                 "employee_position": employee['position'],
-                                "start_time": slot_start.isoformat(),
-                                "end_time": slot_end.isoformat(),
+                                "start_time": slot_start_local.isoformat(),  # Возвращаем в локальном времени
+                                "end_time": slot_end_local.isoformat(),      # Возвращаем в локальном времени
                                 "date": current_date.isoformat(),
-                                "time": f"{hour:02d}:00 - {hour+1:02d}:00"
+                                "time": f"{hour:02d}:00 - {hour+2:02d}:00",
+                                "workout_type": "Персональная тренировка"
                             })
                 
                 current_date += timedelta(days=1)
@@ -404,362 +483,293 @@ async def get_available_slots(
             "date_to": date_to.isoformat()
         }
 
-# ==================== СЧЕТЧИК ВХОДОВ ====================
-
-@app.post("/access/entry",
-          status_code=201,
-          summary="Зарегистрировать вход клиента",
-          description="Регистрация входа клиента в зону фитнес-клуба")
-async def register_entry(entry_data: EntryLogCreate):
+@app.post("/schedule/update-workout-statuses",
+          summary="Обновить статусы тренировок и прошедшие тренировки",
+          description="""Автоматическое обновление статусов тренировок на основе текущего времени
+                      и обновление статусов прошедших тренировок с увеличением счетчика посещений""")
+async def update_workout_statuses():
+    """
+    Автоматически обновляет статусы тренировок:
+    - Тренировки, которые начались -> статус 'active'
+    - Тренировки, которые закончились -> статус 'completed'
+    - Прошедшие тренировки со статусом 'scheduled' -> статус 'completed' с увеличением счетчика посещений
+    """
     async with app.state.pool.acquire() as conn:
         async with conn.transaction():
-            # Проверяем клиента
-            client = await conn.fetchrow(
-                "SELECT id, full_name FROM clients.clients WHERE id = $1 AND is_active = TRUE",
-                entry_data.client_id
-            )
+            now_naive = datetime.utcnow()
+            all_updated_workouts = []
+            all_started_ids = []
+            all_ended_ids = []
+            updated_subscriptions = []
             
-            if not client:
-                raise HTTPException(status_code=404, detail="Клиент не найден")
+            # ===== 1. Обновляем тренировки, которые начались (становятся 'active') =====
+            started_workouts = await conn.fetch("""
+                SELECT id, status, start_time
+                FROM schedule.workouts 
+                WHERE status = 'scheduled' 
+                AND start_time <= $1
+                AND end_time > $1
+                ORDER BY start_time
+            """, now_naive)
             
-            # Если указан абонемент - проверяем его
-            if entry_data.subscription_id:
-                subscription = await conn.fetchrow("""
-                    SELECT * FROM subscriptions.subscriptions 
-                    WHERE id = $1 AND client_id = $2 
-                    AND status = 'active' AND end_date >= CURRENT_DATE
-                """, entry_data.subscription_id, entry_data.client_id)
-                
-                if not subscription:
-                    raise HTTPException(
-                        status_code=400,
-                        detail="Недействительный или просроченный абонемент"
-                    )
-                
-                # Проверяем лимит посещений
-                if (subscription['entries_limit'] is not None and 
-                    subscription['entries_count'] >= subscription['entries_limit']):
-                    raise HTTPException(
-                        status_code=400,
-                        detail="Превышен лимит посещений по абонементу"
-                    )
-                
-                # Увеличиваем счетчик посещений
-                await conn.execute("""
-                    UPDATE subscriptions.subscriptions 
-                    SET entries_count = entries_count + 1
-                    WHERE id = $1
-                """, entry_data.subscription_id)
+            for workout in started_workouts:
+                try:
+                    await conn.execute("""
+                        UPDATE schedule.workouts 
+                        SET status = 'active'
+                        WHERE id = $1
+                    """, workout['id'])
+                    
+                    all_started_ids.append(workout['id'])
+                except Exception as e:
+                    print(f"Ошибка обновления статуса тренировки {workout['id']}: {e}")
             
-            # Регистрируем вход
-            entry_log = await conn.fetchrow("""
-                INSERT INTO access.entry_logs 
-                (client_id, zone_type, is_entry, subscription_id, entry_time)
-                VALUES ($1, $2, TRUE, $3, CURRENT_TIMESTAMP)
-                RETURNING id, entry_time
-            """, entry_data.client_id, entry_data.zone_type, entry_data.subscription_id)
+            # ===== 2. Обновляем ВСЕ тренировки, которые закончились =====
+            ended_workouts = await conn.fetch("""
+                SELECT 
+                    w.id as workout_id,
+                    w.status,
+                    w.end_time,
+                    w.client_id,
+                    s.id as subscription_id,
+                    s.entries_count,
+                    s.entries_limit,
+                    s.status as subscription_status
+                FROM schedule.workouts w
+                LEFT JOIN subscriptions.subscriptions s 
+                    ON s.client_id = w.client_id 
+                    AND s.status = 'active'
+                    AND CURRENT_DATE BETWEEN s.start_date AND s.end_date
+                WHERE w.status IN ('scheduled', 'active')
+                AND w.end_time <= $1
+                AND w.end_time >= CURRENT_TIMESTAMP - interval '7 days'
+                AND w.client_id IS NOT NULL
+                ORDER BY w.end_time
+            """, now_naive)
+
+            # Заменяем updated_past_ids на список для отслеживания завершенных тренировок из scheduled
+            scheduled_to_completed_ids = []
             
-            # Очищаем кеш
-            redis_client.delete(f"access:client:{entry_data.client_id}")
+            for workout in ended_workouts:
+                try:
+                    await conn.execute("""
+                        UPDATE schedule.workouts 
+                        SET status = 'completed'
+                        WHERE id = $1
+                    """, workout['workout_id'])
+
+                    all_ended_ids.append(workout['workout_id'])
+                    all_updated_workouts.append(workout['workout_id'])
+                    
+                    # Отслеживаем тренировки, которые были в статусе 'scheduled'
+                    if workout['status'] == 'scheduled':
+                        scheduled_to_completed_ids.append(workout['workout_id'])
+                    
+                    # Обновляем счетчик посещений (функционал из пункта 3)
+                    if (workout['subscription_id'] and 
+                        workout['subscription_status'] == 'active' and
+                        workout['entries_count'] is not None and
+                        workout['entries_limit'] is not None and
+                        workout['entries_count'] < workout['entries_limit']):
+                        
+                        
+                        await conn.execute("""
+                            UPDATE subscriptions.subscriptions 
+                            SET entries_count = entries_count + 1
+                            WHERE id = $1
+                            AND status = 'active'
+                            AND entries_count < entries_limit
+                            AND CURRENT_DATE BETWEEN start_date AND end_date
+                        """, workout['subscription_id'])
+                        
+                        updated_sub = await conn.fetchrow("""
+                            SELECT 
+                                id, 
+                                client_id, 
+                                entries_count, 
+                                entries_limit
+                            FROM subscriptions.subscriptions 
+                            WHERE id = $1
+                        """, workout['subscription_id'])
+                        
+                        if updated_sub:
+                            updated_subscriptions.append({
+                                "subscription_id": updated_sub['id'],
+                                "client_id": updated_sub['client_id'],
+                                "entries_count": updated_sub['entries_count'],
+                                "entries_limit": updated_sub['entries_limit'],
+                                "updated": True
+                            })
+                    
+                except Exception as e:
+                    print(f"Ошибка обновления тренировки {workout['workout_id']}: {e}")
+
+            # ===== 4. Очищаем кэш =====
+            # Объединяем все ID обновленных тренировок
+            all_updated_workout_ids = set(all_started_ids + all_ended_ids)
             
+            for workout_id in all_updated_workout_ids:
+                app.state.redis_client.delete(f"schedule:workout:{workout_id}")
+            
+            # Очищаем кэш подписок
+            for sub_info in updated_subscriptions:
+                app.state.redis_client.delete(f"subscriptions:client:{sub_info['client_id']}")
+                app.state.redis_client.delete(f"subscriptions:subscription:{sub_info['subscription_id']}")
+            
+            # Очищаем кэш расписаний
+            cursor = app.state.redis_client.scan_iter("schedule:client:*")
+            for key in cursor:
+                app.state.redis_client.delete(key)
+            
+            # ===== 5. Формируем результат =====
             return {
-                "message": "Вход успешно зарегистрирован",
-                "entry_id": entry_log['id'],
-                "client_id": entry_data.client_id,
-                "client_name": client['full_name'],
-                "zone_type": entry_data.zone_type,
-                "entry_time": entry_log['entry_time'].isoformat(),
-                "subscription_id": entry_data.subscription_id
+                "message": f"Обновлено тренировок: {len(all_updated_workout_ids)}, подписок: {len(updated_subscriptions)}",
+                "started_count": len(all_started_ids),
+                "ended_count": len(all_ended_ids),
+                "scheduled_to_completed_count": len(scheduled_to_completed_ids),
+                "subscriptions_updated_count": len(updated_subscriptions),
+                "started_ids": all_started_ids,
+                "ended_ids": all_ended_ids,
+                "scheduled_to_completed_ids": scheduled_to_completed_ids,
+                "updated_subscriptions": updated_subscriptions,
+                "total_updated_workouts": len(all_updated_workout_ids),
+                "timestamp": datetime.now(timezone.utc).isoformat()
             }
-
-@app.post("/access/exit/{entry_id}",
-          summary="Зарегистрировать выход клиента",
-          description="Регистрация выхода клиента из зоны фитнес-клуба")
-async def register_exit(entry_id: int):
-    async with app.state.pool.acquire() as conn:
-        async with conn.transaction():
-            # Находим запись о входе
-            entry_log = await conn.fetchrow("""
-                SELECT * FROM access.entry_logs 
-                WHERE id = $1 AND exit_time IS NULL AND is_entry = TRUE
-            """, entry_id)
-            
-            if not entry_log:
-                raise HTTPException(status_code=404, detail="Запись о входе не найдена или выход уже зарегистрирован")
-            
-            # Регистрируем выход
-            await conn.execute("""
-                UPDATE access.entry_logs 
-                SET exit_time = CURRENT_TIMESTAMP
-                WHERE id = $1
-            """, entry_id)
-            
-            # Вычисляем время пребывания
-            duration = (datetime.now() - entry_log['entry_time']).total_seconds() / 60
-            
-            return {
-                "message": "Выход успешно зарегистрирован",
-                "entry_id": entry_id,
-                "client_id": entry_log['client_id'],
-                "zone_type": entry_log['zone_type'],
-                "entry_time": entry_log['entry_time'].isoformat(),
-                "exit_time": datetime.now().isoformat(),
-                "duration_minutes": round(duration, 1)
-            }
-
-@app.get("/access/client/{client_id}",
-         response_model=List[EntryLogResponse],
-         summary="Получить историю входов/выходов клиента",
-         description="Возвращает историю посещений фитнес-клуба указанного клиента")
-async def get_client_entries(
-    client_id: int,
-    date_from: Optional[date] = None,
-    date_to: Optional[date] = None,
-    zone_type: Optional[str] = None,
-    limit: int = Query(100, ge=1, le=1000),
-    offset: int = Query(0, ge=0)
-):
-    cache_key = f"access:client:{client_id}:{date_from}:{date_to}:{zone_type}:{limit}:{offset}"
-    cached = redis_client.get(cache_key)
-    
-    if cached:
-        return [EntryLogResponse.parse_raw(item) for item in eval(cached)]
-    
-    async with app.state.pool.acquire() as conn:
-        # Проверяем клиента
-        client = await conn.fetchrow(
-            "SELECT id, full_name FROM clients.clients WHERE id = $1",
-            client_id
-        )
-        
-        if not client:
-            raise HTTPException(status_code=404, detail="Клиент не найден")
-        
-        query = """
-            SELECT el.*, c.full_name as client_name,
-                   EXTRACT(EPOCH FROM (el.exit_time - el.entry_time))/60 as duration_minutes
-            FROM access.entry_logs el
-            LEFT JOIN clients.clients c ON el.client_id = c.id
-            WHERE el.client_id = $1
-        """
-        params = [client_id]
-        param_counter = 2
-        
-        if date_from:
-            query += f" AND el.entry_time >= ${param_counter}"
-            params.append(date_from)
-            param_counter += 1
-        
-        if date_to:
-            query += f" AND el.entry_time < ${param_counter}"
-            params.append(date_to + timedelta(days=1))
-            param_counter += 1
-        
-        if zone_type:
-            query += f" AND el.zone_type = ${param_counter}"
-            params.append(zone_type)
-            param_counter += 1
-        
-        query += " ORDER BY el.entry_time DESC LIMIT ${} OFFSET ${}".format(param_counter, param_counter + 1)
-        params.extend([limit, offset])
-        
-        entries = await conn.fetch(query, *params)
-        
-        result = [
-            EntryLogResponse(
-                id=e['id'],
-                client_id=e['client_id'],
-                client_name=e['client_name'],
-                zone_type=e['zone_type'],
-                entry_time=e['entry_time'],
-                exit_time=e['exit_time'],
-                is_entry=e['is_entry'],
-                subscription_id=e['subscription_id'],
-                duration_minutes=float(e['duration_minutes']) if e['duration_minutes'] else None
-            ) for e in entries
-        ]
-        
-        redis_client.setex(cache_key, 300, str([item.dict() for item in result]))
-        return result
-
-@app.get("/access/stats/{client_id}",
-         summary="Статистика посещений клиента",
-         description="Возвращает статистическую информацию о посещениях клиента")
-async def get_access_stats(
-    client_id: int,
-    start_date: date = Query(default_factory=lambda: date.today() - timedelta(days=30)),
-    end_date: date = Query(default_factory=lambda: date.today())
-):
-    async with app.state.pool.acquire() as conn:
-        # Проверяем клиента
-        client = await conn.fetchrow(
-            "SELECT id, full_name FROM clients.clients WHERE id = $1",
-            client_id
-        )
-        
-        if not client:
-            raise HTTPException(status_code=404, detail="Клиент не найден")
-        
-        # Общая статистика
-        total_stats = await conn.fetchrow("""
-            SELECT 
-                COUNT(*) as total_entries,
-                COUNT(DISTINCT DATE(entry_time)) as distinct_days,
-                AVG(EXTRACT(EPOCH FROM (exit_time - entry_time))/3600) as avg_hours_per_visit
-            FROM access.entry_logs 
-            WHERE client_id = $1 
-            AND entry_time >= $2 
-            AND entry_time < $3 + interval '1 day'
-            AND is_entry = TRUE
-            AND exit_time IS NOT NULL
-        """, client_id, start_date, end_date)
-        
-        # Статистика по зонам
-        zone_stats = await conn.fetch("""
-            SELECT 
-                zone_type,
-                COUNT(*) as visit_count,
-                AVG(EXTRACT(EPOCH FROM (exit_time - entry_time))/60) as avg_minutes
-            FROM access.entry_logs 
-            WHERE client_id = $1 
-            AND entry_time >= $2 
-            AND entry_time < $3 + interval '1 day'
-            AND is_entry = TRUE
-            AND exit_time IS NOT NULL
-            GROUP BY zone_type
-            ORDER BY visit_count DESC
-        """, client_id, start_date, end_date)
-        
-        # Последние посещения
-        recent_visits = await conn.fetch("""
-            SELECT zone_type, entry_time, exit_time
-            FROM access.entry_logs 
-            WHERE client_id = $1 
-            AND is_entry = TRUE
-            ORDER BY entry_time DESC
-            LIMIT 5
-        """, client_id)
-        
-        return {
-            "client_id": client_id,
-            "client_name": client['full_name'],
-            "period": {
-                "start_date": start_date.isoformat(),
-                "end_date": end_date.isoformat()
-            },
-            "statistics": {
-                "total_visits": total_stats['total_entries'] or 0,
-                "distinct_days": total_stats['distinct_days'] or 0,
-                "average_hours_per_visit": round(float(total_stats['avg_hours_per_visit'] or 0), 2),
-                "zone_breakdown": [
-                    {
-                        "zone_type": row['zone_type'],
-                        "visit_count": row['visit_count'],
-                        "average_minutes": round(float(row['avg_minutes'] or 0), 1)
-                    } for row in zone_stats
-                ]
-            },
-            "recent_visits": [
-                {
-                    "zone_type": visit['zone_type'],
-                    "entry_time": visit['entry_time'].isoformat(),
-                    "exit_time": visit['exit_time'].isoformat() if visit['exit_time'] else None
-                } for visit in recent_visits
-            ]
-        }
-
-@app.get("/access/currently-present",
-         summary="Получить список клиентов в клубе",
-         description="Возвращает список клиентов, которые находятся в клубе в данный момент")
-async def get_currently_present_clients():
-    async with app.state.pool.acquire() as conn:
-        present_clients = await conn.fetch("""
-            SELECT 
-                el.client_id,
-                c.full_name as client_name,
-                el.zone_type,
-                el.entry_time,
-                el.subscription_id,
-                s.name as subscription_name
-            FROM access.entry_logs el
-            JOIN clients.clients c ON el.client_id = c.id
-            LEFT JOIN subscriptions.subscriptions sub ON el.subscription_id = sub.id
-            LEFT JOIN subscriptions.subscription_types s ON sub.subscription_type_id = s.id
-            WHERE el.is_entry = TRUE 
-            AND el.exit_time IS NULL
-            ORDER BY el.entry_time DESC
-        """)
-        
-        return {
-            "currently_present": [
-                {
-                    "client_id": row['client_id'],
-                    "client_name": row['client_name'],
-                    "zone_type": row['zone_type'],
-                    "entry_time": row['entry_time'].isoformat(),
-                    "minutes_inside": round((datetime.now() - row['entry_time']).total_seconds() / 60, 1),
-                    "subscription_id": row['subscription_id'],
-                    "subscription_name": row['subscription_name']
-                } for row in present_clients
-            ],
-            "total_present": len(present_clients),
-            "timestamp": datetime.now().isoformat()
-        }
 
 # ==================== ВСПОМОГАТЕЛЬНЫЕ МЕТОДЫ ====================
 
-@app.get("/booking/workout-types",
+@app.get("/trainers-with-specializations",
+         summary="Получить тренеров со специализациями",
+         description="Возвращает список тренеров с их специализациями на основе должности")
+async def get_trainers_with_specializations():
+    async with app.state.pool.acquire() as conn:
+        # Получаем всех тренеров
+        employees = await conn.fetch("""
+            SELECT id, full_name, position, work_days
+            FROM employees.employees 
+            WHERE position ILIKE ANY(ARRAY['%тренер%', '%инструктор%', '%coach%', '%инстр%'])
+            ORDER BY full_name
+        """)
+        
+        # Получаем все типы тренировок
+        services = await conn.fetch("""
+            SELECT id, name, type, description 
+            FROM services.services 
+            WHERE is_active = TRUE
+        """)
+        
+        # Создаем маппинг специализаций на основе должности
+        trainers_with_specializations = []
+        for employee in employees:
+            position_lower = employee['position'].lower()
+            
+            # Определяем специализации на основе должности
+            specializations = []
+            
+            # Ключевые слова для различных специализаций
+            specialization_keywords = {
+                'плавание': ['плаван', 'swim', 'бассейн', 'pool'],
+                'йога': ['йог', 'yoga', 'растяжк', 'стретчинг'],
+                'силовой': ['силов', 'power', 'тяжел', 'weight', 'жим', 'присед'],
+                'кардио': ['кардио', 'cardio', 'бег', 'run', 'велотренажер', 'тяжел']
+            }
+            
+            # Проверяем ключевые слова в должности
+            for spec, keywords in specialization_keywords.items():
+                for keyword in keywords:
+                    if keyword in position_lower:
+                        specializations.append(spec)
+                        break
+            
+            # Если не нашли специфичных специализаций, добавляем общую
+            if not specializations:
+                specializations.append('фитнес')
+            
+            trainers_with_specializations.append({
+                "id": employee['id'],
+                "full_name": employee['full_name'],
+                "position": employee['position'],
+                "work_days": employee['work_days'],
+                "specializations": list(set(specializations))  # Убираем дубликаты
+            })
+        
+        return trainers_with_specializations
+
+@app.get("/workout-types",
          summary="Получить типы тренировок",
-         description="Возвращает список доступных типов тренировок")
+         description="Возвращает список доступных типов тренировок из базы данных")
 async def get_workout_types():
-    # В реальном приложении это бы бралось из БД
-    workout_types = [
-        {"id": 1, "name": "Йога", "description": "Расслабляющая практика", "difficulty": "начальный"},
-        {"id": 2, "name": "Кроссфит", "description": "Высокоинтенсивная тренировка", "difficulty": "продвинутый"},
-        {"id": 3, "name": "Пилатес", "description": "Укрепление мышц кора", "difficulty": "средний"},
-        {"id": 4, "name": "Силовая тренировка", "description": "Тренировка с весами", "difficulty": "средний"},
-        {"id": 5, "name": "Кардио", "description": "Аэробная нагрузка", "difficulty": "начальный"},
-        {"id": 6, "name": "Персональная тренировка", "description": "Индивидуальное занятие", "difficulty": "любой"},
-        {"id": 7, "name": "Стретчинг", "description": "Растяжка и гибкость", "difficulty": "начальный"},
-        {"id": 8, "name": "Функциональный тренинг", "description": "Развитие функциональной силы", "difficulty": "средний"}
-    ]
-    
-    return workout_types
-
-@app.get("/booking/zones",
-         summary="Получить зоны клуба",
-         description="Возвращает список зон фитнес-клуба")
-async def get_club_zones():
-    zones = [
-        {"id": 1, "name": "Тренажерный зал", "type": "gym", "description": "Основной зал с тренажерами"},
-        {"id": 2, "name": "Зал групповых занятий", "type": "group", "description": "Зал для групповых тренировок"},
-        {"id": 3, "name": "Бассейн", "type": "pool", "description": "Плавательный бассейн"},
-        {"id": 4, "name": "Спа-зона", "type": "spa", "description": "Зона отдыха и спа"},
-        {"id": 5, "name": "Кардио-зона", "type": "cardio", "description": "Зона с кардиотренажерами"},
-        {"id": 6, "name": "Зона свободных весов", "type": "weights", "description": "Зона со свободными весами"},
-        {"id": 7, "name": "Боевой зал", "type": "martial", "description": "Зал для единоборств"},
-        {"id": 8, "name": "Ресепшен", "type": "reception", "description": "Входная зона"}
-    ]
-    
-    return zones
-
-@app.get("/health",
-         summary="Проверка здоровья сервиса")
-async def health_check():
-    try:
-        async with app.state.pool.acquire() as conn:
-            await conn.execute("SELECT 1")
+    async with app.state.pool.acquire() as conn:
+        workout_types = await conn.fetch("""
+            SELECT 
+                id,
+                name,
+                type,
+                description,
+                price,
+                duration_minutes,
+                is_active
+            FROM services.services 
+            WHERE is_active = TRUE
+            ORDER BY name
+        """)
         
-        redis_client.ping()
+        if not workout_types:
+            return []
         
-        return {
-            "status": "healthy",
-            "database": "connected",
-            "redis": "connected",
-            "timestamp": datetime.utcnow().isoformat()
-        }
-    except Exception as e:
-        raise HTTPException(status_code=503, detail=f"Service unhealthy: {str(e)}")
+        # Добавляем ключевые слова для каждого типа тренировки
+        result = []
+        for wt in workout_types:
+            name_lower = wt['name'].lower()
+            description_lower = (wt['description'] or '').lower()
+            
+            # Определяем ключевые слова на основе названия и описания
+            keywords = []
+            
+            # Общие ключевые слова для типов тренировок
+            workout_keywords = {
+                'плавание': ['плаван', 'swim', 'бассейн', 'pool', 'водн', 'water'],
+                'йога': ['йог', 'yoga', 'медитац', 'расслаблен', 'дыхание'],
+                'силовой': ['силов', 'power', 'тяжел', 'weight', 'гантел', 'штанга', 'жим', 'присед', 'становая'],
+                'кардио': ['кардио', 'cardio', 'бег', 'run', 'ходьб', 'велотренажер', 'тяжел', 'эллипс'],
+            }
+            
+            # Проверяем ключевые слова в названии и описании
+            for keyword_type, keyword_list in workout_keywords.items():
+                for keyword in keyword_list:
+                    if (keyword in name_lower) or (keyword in description_lower):
+                        keywords.append(keyword_type)
+                        break
+            
+            # Убираем дубликаты
+            keywords = list(set(keywords))
+            
+            # Если не нашли ключевых слов, определяем по названию
+            if not keywords:
+                # Простая проверка по названию
+                if 'плаван' in name_lower or 'бассейн' in name_lower:
+                    keywords.append('плавание')
+                elif 'йог' in name_lower:
+                    keywords.append('йога')
+                elif 'кардио' in name_lower:
+                    keywords.append('кардио')
+                elif 'силов' in name_lower:
+                    keywords.append('силовой')
+                else:
+                    keywords.append('фитнес')  # Общая категория по умолчанию
+            
+            result.append({
+                "id": wt['id'],
+                "name": wt['name'],
+                "type": wt['type'],
+                "description": wt['description'],
+                "price": float(wt['price']) if wt['price'] else 0.0,
+                "duration_minutes": wt['duration_minutes'],
+                "is_active": wt['is_active'],
+                "keywords": keywords
+            })
+        
+        return result
 
 if __name__ == "__main__":
     import uvicorn

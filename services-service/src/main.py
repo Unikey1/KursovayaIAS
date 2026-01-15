@@ -5,6 +5,9 @@ from typing import List, Optional
 import asyncpg
 import os
 import redis
+import json
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 app = FastAPI(
     title="Services & Payments Service - Fitness Club",
@@ -12,25 +15,33 @@ app = FastAPI(
     version="1.0.0"
 )
 
+# Настройка CORS с более широкими настройками
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Для разработки разрешаем все origins
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
+    allow_headers=["*"],
+    expose_headers=["*"],
+    max_age=3600,
+)
+
+# Добавьте обработчик OPTIONS для всех путей
+@app.options("/{path:path}")
+async def options_handler(path: str):
+    return JSONResponse(
+        status_code=200,
+        headers={
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+            "Access-Control-Allow-Headers": "*",
+        }
+    )
+
+
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://fitness_admin:fitness_secret@postgres:5432/fitness_club")
 REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/3")
 redis_client = redis.from_url(REDIS_URL)
-
-class ServiceResponse(BaseModel):
-    id: int
-    name: str
-    type: str
-    description: Optional[str]
-    price: float
-    duration_minutes: Optional[int]
-    is_active: bool
-
-class ProvidedServiceCreate(BaseModel):
-    service_id: int
-    employee_id: int
-    price: float
-    service_date: datetime
-    notes: Optional[str] = None
 
 class PaymentResponse(BaseModel):
     id: int
@@ -42,8 +53,15 @@ class PaymentResponse(BaseModel):
     amount: float
     payment_type: str
     comment: Optional[str]
-    payment_date: datetime
+    payment_date: Optional[datetime]
     status: str
+
+class ZonePurchaseRequest(BaseModel):
+    client_id: int
+    zone_name: str
+    price: float 
+    subscription_id: Optional[int]
+
 
 @app.on_event("startup")
 async def startup():
@@ -51,192 +69,218 @@ async def startup():
 
 # ==================== УСЛУГИ ====================
 
-@app.get("/services",
-         response_model=List[ServiceResponse],
-         summary="Получить список услуг",
-         description="Возвращает все доступные услуги фитнес-клуба")
-async def get_services(
-    service_type: Optional[str] = None,
-    active_only: bool = True
-):
-    cache_key = f"services:all:{service_type}:{active_only}"
-    cached = redis_client.get(cache_key)
+@app.get("/zones/available")
+async def get_zone_services(client_id: Optional[int] = None):
+    # Базовые настройки цен
+    MONTH_DAYS = 30
+    BASE_PRICES = {'gym': 1500.0, 'pool': 2000.0, 'yoga': 1200.0}
     
-    if cached:
-        return [ServiceResponse.parse_raw(item) for item in eval(cached)]
+    zones = [
+        {
+            "id": 1,
+            "name": "Gym Access",
+            "description": "Полный доступ в тренажерный зал 24/7...",
+            "base_price": BASE_PRICES['gym'],
+            "zone_name": "gym",
+            "icon": "🏋️",
+            "features": ["Все тренажеры", "Персональный шкафчик", "Душ", "Полотенце"]
+        },
+        {
+            "id": 2,
+            "name": "Pool Access",
+            "description": "Посещение бассейна и SPA-зоны...",
+            "base_price": BASE_PRICES['pool'],
+            "zone_name": "pool",
+            "icon": "🏊",
+            "features": ["25-метровый бассейн", "Детская зона", "Сауна", "Инструктор"]
+        },
+        {
+            "id": 3,
+            "name": "Yoga Access",
+            "description": "Занятия йогой и медитацией...",
+            "base_price": BASE_PRICES['yoga'],
+            "zone_name": "yoga",
+            "icon": "🧘",
+            "features": ["Утренние занятия", "Йога-нидра", "Медитация", "Коврики предоставляются"]
+        }
+    ]
     
-    async with app.state.pool.acquire() as conn:
-        query = "SELECT * FROM services.services"
-        params = []
-        
-        if active_only:
-            query += " WHERE is_active = TRUE"
-        
-        if service_type:
-            if active_only:
-                query += " AND type = $1"
+    if client_id:
+        async with app.state.pool.acquire() as conn:
+            # Получаем абонемент клиента
+            subscription = await conn.fetchrow("""
+                SELECT end_date, zones 
+                FROM subscriptions.subscriptions 
+                WHERE client_id = $1 AND status = 'active' AND end_date >= CURRENT_DATE
+                LIMIT 1
+            """, client_id)
+            
+            if subscription:
+                end_date = subscription['end_date']
+                today = date.today()
+                remaining_days = (end_date - today).days
+                
+                # Получаем уже имеющиеся зоны
+                existing_zones_str = subscription['zones'] or ""
+                existing_zones = [z.strip().lower() for z in existing_zones_str.split(',') if z.strip()]
+                
+                for zone in zones:
+                    zone_name = zone["zone_name"]
+                    
+                    if zone_name in existing_zones:
+                        zone["price"] = 0.0
+                        zone["price_description"] = "Уже есть в абонементе"
+                    elif remaining_days > 0:
+                        # Расчёт пропорциональной цены
+                        daily_price = zone["base_price"] / MONTH_DAYS
+                        proportional_price = round(daily_price * remaining_days)
+                        # Округляем до 50 рублей
+                        zone["price"] = proportional_price
+                        zone["price_description"] = f"За {remaining_days} оставшихся дней"
+                    else:
+                        zone["price"] = zone["base_price"]
+                        zone["price_description"] = "Полная месячная цена"
             else:
-                query += " WHERE type = $1"
-            params.append(service_type)
-        
-        query += " ORDER BY name"
-        
-        services = await conn.fetch(query, *params)
-        
-        result = [
-            ServiceResponse(
-                id=s['id'],
-                name=s['name'],
-                type=s['type'],
-                description=s['description'],
-                price=float(s['price']),
-                duration_minutes=s['duration_minutes'],
-                is_active=s['is_active']
-            ) for s in services
-        ]
-        
-        redis_client.setex(cache_key, 3600, str([item.dict() for item in result]))
-        return result
+                for zone in zones:
+                    zone["price"] = zone["base_price"]
+                    zone["price_description"] = "Полная месячная цена"
+    else:
+        for zone in zones:
+            zone["price"] = zone["base_price"]
+            zone["price_description"] = "Полная месячная цена"
+    
+    return zones
 
-@app.get("/services/{service_id}",
-         response_model=ServiceResponse,
-         summary="Получить услугу по ID",
-         description="Возвращает информацию о конкретной услуге")
-async def get_service(service_id: int):
+@app.get("/zones/{client_id}",
+         summary="Получить доступные зоны клиента",
+         description="Возвращает список зон, доступных клиенту по абонементу")
+async def get_client_zones(client_id: int):
     async with app.state.pool.acquire() as conn:
-        service = await conn.fetchrow(
-            "SELECT * FROM services.services WHERE id = $1",
-            service_id
-        )
+        # Получаем активный абонемент клиента
+        subscription = await conn.fetchrow("""
+            SELECT id, zones, status, start_date, end_date
+            FROM subscriptions.subscriptions 
+            WHERE client_id = $1 AND status = 'active'
+            ORDER BY created_at DESC
+            LIMIT 1
+        """, client_id)
         
-        if not service:
-            raise HTTPException(status_code=404, detail="Услуга не найдена")
+        if not subscription:
+            return {
+                "client_id": client_id,
+                "has_active_subscription": False,
+                "zones": [],
+                "message": "У клиента нет активного абонемента"
+            }
         
-        return ServiceResponse(**dict(service))
+        # Парсим зоны из строки (предполагаем формат: "gym,pool,yoga")
+        zones_str = subscription['zones'] or ""
+        zones = [zone.strip() for zone in zones_str.split(',') if zone.strip()]
+        
+        return {
+            "client_id": client_id,
+            "has_active_subscription": True,
+            "subscription_id": subscription['id'],
+            "zones": zones,
+            "subscription_start": subscription['start_date'],
+            "subscription_end": subscription['end_date']
+        }
 
-@app.post("/services/provide",
-          status_code=201,
-          summary="Предоставить услугу клиенту",
-          description="Создание записи о предоставленной услуге и соответствующего платежа")
-async def provide_service(
-    service_data: ProvidedServiceCreate,
-    client_id: int = Query(...)
-):
+@app.post("/zones/add",
+         status_code=201,
+         summary="Добавить зону в абонемент клиента",
+         description="Добавляет новую зону в существующий абонемент клиента")
+async def add_zone_to_subscription(zone_request: ZonePurchaseRequest):
     async with app.state.pool.acquire() as conn:
         async with conn.transaction():
-            # Проверяем существование услуги
-            service = await conn.fetchrow(
-                "SELECT * FROM services.services WHERE id = $1 AND is_active = TRUE",
-                service_data.service_id
-            )
             
-            if not service:
-                raise HTTPException(status_code=404, detail="Услуга не найдена или неактивна")
-            
-            # Проверяем клиента
+            # 2. Проверяем клиента
             client = await conn.fetchrow(
                 "SELECT id, full_name FROM clients.clients WHERE id = $1 AND is_active = TRUE",
-                client_id
+                zone_request.client_id
             )
             
             if not client:
                 raise HTTPException(status_code=404, detail="Клиент не найден")
             
-            # Проверяем сотрудника
-            employee = await conn.fetchrow(
-                "SELECT id, full_name FROM employees.employees WHERE id = $1",
-                service_data.employee_id
+            # 3. Получаем активный абонемент клиента
+            subscription = await conn.fetchrow("""
+                SELECT id, zones, status
+                FROM subscriptions.subscriptions 
+                WHERE client_id = $1 AND status = 'active'
+                ORDER BY created_at DESC
+                LIMIT 1
+            """, zone_request.client_id)
+            
+            if not subscription:
+                raise HTTPException(status_code=404, detail="У клиента нет активного абонемента")
+            
+            # 4. Проверяем, есть ли уже эта зона в абонементе
+            current_zones_str = subscription['zones'] or ""
+            current_zones = [zone.strip().lower() for zone in current_zones_str.split(',') if zone.strip()]
+            
+            zone_name_lower = zone_request.zone_name.strip().lower()
+            
+            if zone_name_lower in current_zones:
+                raise HTTPException(
+                    status_code=400, 
+                    detail=f"У клиента уже есть доступ в зону '{zone_request.zone_name}'"
+                )
+            
+            # 5. Добавляем новую зону
+            if current_zones_str:
+                updated_zones = f"{current_zones_str},{zone_request.zone_name}"
+            else:
+                updated_zones = zone_request.zone_name
+            
+            await conn.execute(
+                "UPDATE subscriptions.subscriptions SET zones = $1 WHERE id = $2",
+                updated_zones, subscription['id']
             )
             
-            if not employee:
-                raise HTTPException(status_code=404, detail="Сотрудник не найден")
-            
-            # Создаем запись о предоставленной услуге
+            # 6. Создаем запись о предоставленной услуге
             provided_service = await conn.fetchrow("""
                 INSERT INTO services.provided_services 
-                (client_id, service_id, employee_id, price, service_date, notes, created_at)
-                VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP)
+                (price, service_date, notes, created_at, subscription_id)
+                VALUES ($1, CURRENT_TIMESTAMP, $2, CURRENT_TIMESTAMP, $3)
                 RETURNING id
-            """, client_id, service_data.service_id, 
-               service_data.employee_id, service_data.price,
-               service_data.service_date, service_data.notes)
-            
-            # Создаем запись об оплате
+            """, 
+                zone_request.price,
+                f"Доступ в зону: {zone_request.zone_name}",
+                zone_request.subscription_id  # Добавлен subscription_id
+            )     
+
+            # 7. Создаем запись об оплате
             payment = await conn.fetchrow("""
                 INSERT INTO payments.payments 
-                (client_id, service_id, amount, payment_type, comment, status, payment_date)
-                VALUES ($1, $2, $3, $4, $5, 'completed', CURRENT_TIMESTAMP)
+                (client_id, subscription_id, amount, payment_type, 
+                comment, payment_date, status, provided_serivce_id)
+                VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, 'completed', $6)
                 RETURNING id, payment_date
-            """, client_id, service_data.service_id, 
-               service_data.price, 'card', 
-               f"Услуга: {service['name']} - {employee['full_name']}")
-            
-            # Очищаем кеш
-            redis_client.delete(f"payments:client:{client_id}")
-            redis_client.delete(f"services:client:{client_id}")
+            """, 
+                zone_request.client_id,
+                zone_request.subscription_id,
+                zone_request.price,
+                'card',
+                f"Пропуск в зону: {zone_request.zone_name}",
+                provided_service['id']  # ID из предыдущей вставки в provided_services
+            )       
+                         
+            # 8. Очищаем кеш
+            redis_client.delete(f"payments:client:{zone_request.client_id}")
+            redis_client.delete(f"services:client:{zone_request.client_id}")
+            redis_client.delete(f"subscriptions:zones:{zone_request.client_id}")
             
             return {
-                "message": "Услуга успешно оказана",
+                "subscription_id": subscription['id'],
                 "provided_service_id": provided_service['id'],
                 "payment_id": payment['id'],
-                "service_name": service['name'],
-                "employee_name": employee['full_name'],
-                "client_name": client['full_name'],
-                "price": float(service_data.price),
-                "service_date": service_data.service_date.isoformat(),
+                "service_name": f"Доступ в зону: {zone_request.zone_name}",
+                "price": float(zone_request.price),
+                "updated_zones": updated_zones,
                 "payment_date": payment['payment_date'].isoformat()
             }
 
-@app.get("/services/client/{client_id}",
-         summary="Получить услуги клиента",
-         description="Возвращает историю оказанных услуг для указанного клиента")
-async def get_client_services(
-    client_id: int,
-    date_from: Optional[date] = None,
-    date_to: Optional[date] = None
-):
-    async with app.state.pool.acquire() as conn:
-        query = """
-            SELECT ps.*, s.name as service_name, s.type,
-                   e.full_name as employee_name, c.full_name as client_name
-            FROM services.provided_services ps
-            JOIN services.services s ON ps.service_id = s.id
-            LEFT JOIN employees.employees e ON ps.employee_id = e.id
-            LEFT JOIN clients.clients c ON ps.client_id = c.id
-            WHERE ps.client_id = $1
-        """
-        params = [client_id]
-        param_counter = 2
-        
-        if date_from:
-            query += f" AND ps.service_date >= ${param_counter}"
-            params.append(date_from)
-            param_counter += 1
-        
-        if date_to:
-            query += f" AND ps.service_date < ${param_counter}"
-            params.append(date_to + timedelta(days=1))
-            param_counter += 1
-        
-        query += " ORDER BY ps.service_date DESC"
-        
-        services = await conn.fetch(query, *params)
-        
-        return [
-            {
-                "id": s['id'],
-                "service_id": s['service_id'],
-                "service_name": s['service_name'],
-                "service_type": s['type'],
-                "employee_id": s['employee_id'],
-                "employee_name": s['employee_name'],
-                "client_name": s['client_name'],
-                "price": float(s['price']),
-                "service_date": s['service_date'].isoformat(),
-                "notes": s['notes'],
-                "created_at": s['created_at'].isoformat()
-            } for s in services
-        ]
 
 # ==================== ПЛАТЕЖИ ====================
 
@@ -253,7 +297,29 @@ async def get_client_payments(
     cached = redis_client.get(cache_key)
     
     if cached:
-        return [PaymentResponse.parse_raw(item) for item in eval(cached)]
+        try:
+            cached_data = json.loads(cached)
+        except json.JSONDecodeError:
+            try:
+                cached_data = eval(cached)
+            except:
+                redis_client.delete(cache_key)
+                cached_data = None
+        
+        if cached_data:
+            result_list = []
+            for item in cached_data:
+                if isinstance(item, dict):
+                    for date_field in ['payment_date', 'created_at', 'updated_at']:
+                        if date_field in item and isinstance(item[date_field], str):
+                            try:
+                                item[date_field] = datetime.fromisoformat(item[date_field].replace('Z', '+00:00'))
+                            except:
+                                pass
+                    
+                    result_list.append(PaymentResponse(**item))
+            
+            return result_list
     
     async with app.state.pool.acquire() as conn:
         payments = await conn.fetch("""
@@ -289,132 +355,16 @@ async def get_client_payments(
             ) for p in payments
         ]
         
-        redis_client.setex(cache_key, 300, str([item.dict() for item in result]))
+        try:
+            serialized_data = json.dumps(
+                [item.dict() for item in result],
+                default=str
+            )
+            redis_client.setex(cache_key, 60, serialized_data)
+        except Exception as e:
+            print(f"Ошибка при сохранении платежей в кэш: {e}")
         
         return result
-
-@app.post("/payments/create",
-          status_code=201,
-          summary="Создать платеж",
-          description="Создание новой записи о платеже")
-async def create_payment(
-    client_id: int,
-    amount: float = Query(..., gt=0),
-    payment_type: str = Query("card"),
-    comment: Optional[str] = None,
-    subscription_id: Optional[int] = None,
-    service_id: Optional[int] = None
-):
-    async with app.state.pool.acquire() as conn:
-        async with conn.transaction():
-            # Проверяем клиента
-            client = await conn.fetchrow(
-                "SELECT id, full_name FROM clients.clients WHERE id = $1",
-                client_id
-            )
-            
-            if not client:
-                raise HTTPException(status_code=404, detail="Клиент не найден")
-            
-            # Если указан subscription_id - проверяем его
-            if subscription_id:
-                subscription = await conn.fetchrow(
-                    "SELECT id FROM subscriptions.subscriptions WHERE id = $1 AND client_id = $2",
-                    subscription_id, client_id
-                )
-                
-                if not subscription:
-                    raise HTTPException(status_code=404, detail="Абонемент не найден")
-            
-            # Если указан service_id - проверяем его
-            if service_id:
-                service = await conn.fetchrow(
-                    "SELECT id FROM services.services WHERE id = $1",
-                    service_id
-                )
-                
-                if not service:
-                    raise HTTPException(status_code=404, detail="Услуга не найдена")
-            
-            # Создаем платеж
-            payment = await conn.fetchrow("""
-                INSERT INTO payments.payments 
-                (client_id, subscription_id, service_id, amount, 
-                 payment_type, comment, status, payment_date)
-                VALUES ($1, $2, $3, $4, $5, $6, 'completed', CURRENT_TIMESTAMP)
-                RETURNING id, payment_date
-            """, client_id, subscription_id, service_id, 
-               amount, payment_type, comment)
-            
-            # Очищаем кеш
-            redis_client.delete(f"payments:client:{client_id}")
-            
-            return {
-                "message": "Платеж успешно создан",
-                "payment_id": payment['id'],
-                "client_name": client['full_name'],
-                "amount": amount,
-                "payment_type": payment_type,
-                "payment_date": payment['payment_date'].isoformat(),
-                "comment": comment
-            }
-
-@app.get("/payments/stats/{client_id}",
-         summary="Статистика платежей клиента",
-         description="Возвращает статистическую информацию по платежам клиента")
-async def get_payment_stats(client_id: int):
-    async with app.state.pool.acquire() as conn:
-        stats = await conn.fetchrow("""
-            SELECT 
-                COUNT(*) as total_payments,
-                SUM(amount) as total_amount,
-                MIN(payment_date) as first_payment,
-                MAX(payment_date) as last_payment,
-                AVG(amount) as average_payment
-            FROM payments.payments 
-            WHERE client_id = $1 AND status = 'completed'
-        """, client_id)
-        
-        by_type = await conn.fetch("""
-            SELECT payment_type, COUNT(*) as count, SUM(amount) as total
-            FROM payments.payments 
-            WHERE client_id = $1 AND status = 'completed'
-            GROUP BY payment_type
-        """, client_id)
-        
-        return {
-            "client_id": client_id,
-            "total_payments": stats['total_payments'] or 0,
-            "total_amount": float(stats['total_amount'] or 0),
-            "first_payment": stats['first_payment'],
-            "last_payment": stats['last_payment'],
-            "average_payment": float(stats['average_payment'] or 0),
-            "payments_by_type": [
-                {
-                    "payment_type": row['payment_type'],
-                    "count": row['count'],
-                    "total": float(row['total'] or 0)
-                } for row in by_type
-            ]
-        }
-
-@app.get("/health",
-         summary="Проверка здоровья сервиса")
-async def health_check():
-    try:
-        async with app.state.pool.acquire() as conn:
-            await conn.execute("SELECT 1")
-        
-        redis_client.ping()
-        
-        return {
-            "status": "healthy",
-            "database": "connected",
-            "redis": "connected",
-            "timestamp": datetime.utcnow().isoformat()
-        }
-    except Exception as e:
-        raise HTTPException(status_code=503, detail=f"Service unhealthy: {str(e)}")
 
 if __name__ == "__main__":
     import uvicorn

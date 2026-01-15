@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi import FastAPI, Depends, HTTPException, status, Request
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pydantic import BaseModel, EmailStr, validator
 from datetime import datetime, timedelta
@@ -9,12 +9,38 @@ import redis
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 import re
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 app = FastAPI(
     title="Auth Service - Fitness Club",
     description="Микросервис для аутентификации и управления клиентами",
     version="1.0.0"
 )
+
+# Настройка CORS с более широкими настройками
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Для разработки разрешаем все origins
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
+    allow_headers=["*"],
+    expose_headers=["*"],
+    max_age=3600,
+)
+
+# Добавьте обработчик OPTIONS для всех путей
+@app.options("/{path:path}")
+async def options_handler(path: str):
+    return JSONResponse(
+        status_code=200,
+        headers={
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+            "Access-Control-Allow-Headers": "*",
+        }
+    )
+
 
 # Конфигурация
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://fitness_admin:fitness_secret@postgres:5432/fitness_admin")
@@ -42,6 +68,16 @@ class ClientRegister(BaseModel):
         return v
     
     @validator('password')
+    def validate_password(cls, v):
+        if len(v) < 6:
+            raise ValueError('Password must be at least 6 characters')
+        return v
+
+class ChangePassword(BaseModel):
+    old_password: str
+    new_password: str
+    
+    @validator('new_password')
     def validate_password(cls, v):
         if len(v) < 6:
             raise ValueError('Password must be at least 6 characters')
@@ -81,7 +117,23 @@ async def shutdown():
 
 # Вспомогательные функции
 def verify_password(plain_password, hashed_password):
-    return pwd_context.verify(plain_password, hashed_password)
+    try:
+        # Обрезаем пароль если он слишком длинный (bcrypt ограничение 72 байта)
+        if len(plain_password) > 72:
+            plain_password = plain_password[:72]
+            print(f"Пароль обрезан до 72 байт")
+        
+        # Проверяем, является ли hashed_password валидным bcrypt хэшем
+        if hashed_password.startswith('$2a$') or hashed_password.startswith('$2b$') or hashed_password.startswith('$2y$'):
+            return pwd_context.verify(plain_password, hashed_password)
+        else:
+            # Для старых некорректных хэшей из init.sql
+            print(f"Некорректный формат хэша: {hashed_password[:20]}...")
+            return False
+            
+    except Exception as e:
+        print(f"Ошибка при проверке пароля: {e}")
+        return False
 
 def get_password_hash(password):
     return pwd_context.hash(password)
@@ -146,8 +198,7 @@ async def get_current_client(token: str = Depends(oauth2_scheme)):
         redis_client.setex(cache_key, 300, client_response.json())
         return client_response
 
-# Эндпоинты
-@app.post("/auth/register", 
+@app.post("/register", 
           response_model=ClientResponse,
           status_code=status.HTTP_201_CREATED,
           summary="Регистрация нового клиента",
@@ -185,7 +236,7 @@ async def register(client_data: ClientRegister):
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
 
-@app.post("/auth/login", 
+@app.post("/login", 
           response_model=Token,
           summary="Вход в систему",
           description="Аутентификация клиента по email и паролю")
@@ -223,14 +274,50 @@ async def login(login_data: ClientLogin):
         client=client_response
     )
 
-@app.get("/auth/me", 
+@app.post("/me/change-password",
+         summary="Смена пароля",
+         description="Изменение пароля текущего пользователя")
+async def change_password(
+    password_data: ChangePassword,
+    current_client: ClientResponse = Depends(get_current_client)
+):
+    async with app.state.pool.acquire() as conn:
+        # Получаем текущий хэш пароля
+        client = await conn.fetchrow(
+            "SELECT password_hash FROM clients.clients WHERE id = $1",
+            current_client.id
+        )
+        
+        if not client:
+            raise HTTPException(status_code=404, detail="Клиент не найден")
+        
+        # Проверяем старый пароль
+        if not verify_password(password_data.old_password, client['password_hash']):
+            raise HTTPException(status_code=400, detail="Неверный текущий пароль")
+        
+        # Хэшируем новый пароль
+        new_password_hash = get_password_hash(password_data.new_password)
+        
+        # Обновляем пароль
+        await conn.execute("""
+            UPDATE clients.clients 
+            SET password_hash = $1, updated_at = CURRENT_TIMESTAMP
+            WHERE id = $2
+        """, new_password_hash, current_client.id)
+        
+        # Очищаем кеш
+        redis_client.delete(f"client:{current_client.id}")
+        
+        return {"message": "Пароль успешно изменен"}
+
+@app.get("/me", 
          response_model=ClientResponse,
          summary="Получить текущего клиента",
          description="Возвращает информацию о текущем авторизованном клиенте")
 async def read_clients_me(current_client: ClientResponse = Depends(get_current_client)):
     return current_client
 
-@app.put("/auth/me",
+@app.put("/me/update",
          response_model=ClientResponse,
          summary="Обновить данные клиента",
          description="Обновление информации профиля клиента")
@@ -274,16 +361,6 @@ async def update_client(
         except asyncpg.exceptions.UniqueViolationError:
             raise HTTPException(status_code=400, detail="Email или телефон уже используются")
 
-@app.post("/auth/logout",
-          summary="Выход из системы",
-          description="Завершение текущей сессии клиента")
-async def logout(current_client: ClientResponse = Depends(get_current_client)):
-    # В реальном приложении здесь была бы инвалидация токена
-    # Для демо просто очищаем кеш
-    redis_client.delete(f"client:{current_client.id}")
-    
-    return {"message": "Успешный выход из системы"}
-
 @app.get("/health",
          summary="Проверка здоровья сервиса",
          description="Проверка доступности сервиса и подключения к БД")
@@ -302,27 +379,6 @@ async def health_check():
         }
     except Exception as e:
         raise HTTPException(status_code=503, detail=f"Service unhealthy: {str(e)}")
-
-@app.get("/clients",
-         summary="Получить список клиентов (админ)",
-         description="Возвращает список всех клиентов (требуются права администратора)")
-async def get_clients(limit: int = 100, offset: int = 0):
-    async with app.state.pool.acquire() as conn:
-        clients = await conn.fetch("""
-            SELECT id, full_name, phone, email, is_active, created_at
-            FROM clients.clients
-            ORDER BY created_at DESC
-            LIMIT $1 OFFSET $2
-        """, limit, offset)
-        
-        total = await conn.fetchval("SELECT COUNT(*) FROM clients.clients")
-        
-        return {
-            "clients": [dict(c) for c in clients],
-            "total": total,
-            "limit": limit,
-            "offset": offset
-        }
 
 if __name__ == "__main__":
     import uvicorn

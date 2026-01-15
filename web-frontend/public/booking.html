@@ -1,0 +1,1821 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Запись на тренировки - Фитнес-клуб</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        body {
+            background: #f5f7fa;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px;
+            border-radius: 10px 10px 0 0;
+            margin-bottom: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .header h1 {
+            font-size: 24px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .back-btn {
+            background: rgba(255,255,255,0.2);
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: background 0.3s;
+        }
+
+        .back-btn:hover {
+            background: rgba(255,255,255,0.3);
+        }
+
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: 300px 1fr;
+            gap: 20px;
+        }
+
+        .sidebar {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+
+        .main-content {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+
+        .filter-section {
+            margin-bottom: 25px;
+            padding-bottom: 20px;
+            border-bottom: 1px solid #eee;
+        }
+
+        .filter-section h3 {
+            margin-bottom: 15px;
+            color: #333;
+            font-size: 16px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .filter-btn {
+            width: 100%;
+            padding: 10px 15px;
+            margin-bottom: 8px;
+            border: 1px solid #e0e0e0;
+            border-radius: 6px;
+            background: white;
+            color: #333;
+            cursor: pointer;
+            text-align: left;
+            transition: all 0.3s;
+        }
+
+        .filter-btn:hover {
+            border-color: #667eea;
+            background: #f8f9ff;
+        }
+
+        .filter-btn.active {
+            background: #667eea;
+            color: white;
+            border-color: #667eea;
+        }
+
+        .date-picker {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #e0e0e0;
+            border-radius: 6px;
+            margin-bottom: 15px;
+        }
+
+        .info-card {
+            background: #f8f9ff;
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+            padding: 15px;
+            margin-top: 20px;
+        }
+
+        .info-card h4 {
+            color: #667eea;
+            margin-bottom: 10px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .section-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            padding-bottom: 15px;
+            border-bottom: 2px solid #f0f0f0;
+        }
+
+        .section-header h2 {
+            color: #333;
+            font-size: 20px;
+        }
+
+        .refresh-btn {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 8px 15px;
+            border-radius: 6px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .refresh-btn:hover {
+            background: #5a6fd8;
+        }
+
+        .slots-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+            gap: 15px;
+            margin-bottom: 30px;
+        }
+
+        .slot-card {
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            padding: 15px;
+            transition: all 0.3s;
+            cursor: pointer;
+        }
+
+        .slot-card:hover {
+            border-color: #667eea;
+            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.1);
+            transform: translateY(-2px);
+        }
+
+        .slot-card.booked {
+            border-color: #4CAF50;
+            background: #f8fff8;
+        }
+
+        .slot-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: start;
+            margin-bottom: 10px;
+        }
+
+        .slot-time {
+            font-size: 18px;
+            font-weight: 600;
+            color: #333;
+        }
+
+        .slot-date {
+            color: #666;
+            font-size: 14px;
+        }
+
+        .slot-trainer {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 10px 0;
+            color: #555;
+        }
+
+        .slot-type {
+            display: inline-block;
+            padding: 4px 8px;
+            background: #f0f0f0;
+            border-radius: 12px;
+            font-size: 12px;
+            color: #666;
+            margin-bottom: 10px;
+        }
+
+        .book-btn {
+            width: 100%;
+            padding: 8px 15px;
+            background: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            margin-top: 10px;
+            transition: background 0.3s;
+        }
+
+        .book-btn:hover {
+            background: #45a049;
+        }
+
+        .book-btn:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+
+        .book-btn.booked {
+            background: #f44336;
+        }
+
+        .book-btn.booked:hover {
+            background: #d32f2f;
+        }
+
+        .my-bookings {
+            margin-top: 30px;
+        }
+
+        .bookings-list {
+            display: grid;
+            gap: 12px;
+        }
+
+        .booking-item {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 15px;
+            padding: 15px;
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+            background: white;
+            align-items: center;
+        }
+
+        .booking-info h4 {
+            color: #333;
+            margin-bottom: 5px;
+        }
+
+        .booking-time {
+            color: #666;
+            font-size: 14px;
+        }
+
+        .booking-status {
+            padding: 4px 10px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .status-scheduled {
+            background: #d4edda;
+            color: #155724;
+        }
+
+        .status-cancelled {
+            background: #f8d7da;
+            color: #721c24;
+        }
+
+        .status-completed {
+            background: #cce5ff;
+            color: #004085;
+        }
+
+        .cancel-btn {
+            padding: 6px 12px;
+            background: #f44336;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+
+        .cancel-btn:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+        }
+
+        .loading i {
+            margin-right: 10px;
+        }
+
+        .error {
+            text-align: center;
+            padding: 40px;
+            color: #f44336;
+        }
+
+        .error i {
+            margin-right: 10px;
+        }
+
+        .empty {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+        }
+
+        .empty i {
+            font-size: 48px;
+            margin-bottom: 15px;
+            color: #ddd;
+        }
+
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.5);
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+        }
+
+        .modal-content {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            max-width: 500px;
+            width: 90%;
+            max-height: 80vh;
+            overflow-y: auto;
+        }
+
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            padding-bottom: 15px;
+            border-bottom: 1px solid #eee;
+        }
+
+        .modal-header h3 {
+            color: #333;
+        }
+
+        .close-btn {
+            background: none;
+            border: none;
+            font-size: 24px;
+            cursor: pointer;
+            color: #666;
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        .form-group label {
+            display: block;
+            margin-bottom: 8px;
+            color: #333;
+            font-weight: 500;
+        }
+
+        .form-group select,
+        .form-group input,
+        .form-group textarea {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            font-size: 16px;
+        }
+
+        .form-group textarea {
+            height: 100px;
+            resize: vertical;
+        }
+
+        .submit-btn {
+            width: 100%;
+            padding: 12px;
+            background: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: 600;
+        }
+
+        .submit-btn:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+
+        @media (max-width: 768px) {
+            .dashboard-grid {
+                grid-template-columns: 1fr;
+            }
+            
+            .slots-grid {
+                grid-template-columns: 1fr;
+            }
+            
+            .booking-item {
+                grid-template-columns: 1fr;
+                text-align: center;
+            }
+        }
+
+        /* Стили для прошедших тренировок */
+        .booking-item.past-workout {
+            opacity: 0.8;
+            background: #f9f9f9;
+            border-color: #e0e0e0;
+        }
+
+        .booking-item.past-workout .booking-info h4 {
+            color: #666;
+        }
+
+        .booking-item.past-workout .booking-time {
+            color: #888;
+        }
+
+        .workout-passed {
+            color: #666;
+            font-size: 0.85rem;
+            margin-top: 5px;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        /* Статус для проведенных тренировок */
+        .status-completed {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+
+        /* Добавьте в список статусов */
+        .status-pending {
+            background: #fff3cd;
+            color: #856404;
+            border: 1px solid #ffeaa7;
+        }
+
+        /* Стили для активных тренировок */
+        .booking-item.active-workout {
+            border: 2px solid #4CAF50;
+            background: linear-gradient(135deg, #f8fff8 0%, #e8f5e9 100%);
+            box-shadow: 0 4px 15px rgba(76, 175, 80, 0.2);
+            animation: pulse-active 2s infinite;
+        }
+
+        @keyframes pulse-active {
+            0% { box-shadow: 0 0 0 0 rgba(76, 175, 80, 0.4); }
+            70% { box-shadow: 0 0 0 10px rgba(76, 175, 80, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(76, 175, 80, 0); }
+        }
+
+        .booking-item.active-workout .booking-info h4 {
+            color: #2e7d32;
+            font-weight: bold;
+        }
+
+        .booking-item.active-workout .booking-time {
+            color: #388e3c;
+            font-weight: 500;
+        }
+
+        /* Статус для активных тренировок */
+        .status-active {
+            background: linear-gradient(135deg, #4CAF50 0%, #2e7d32 100%);
+            color: white;
+            border: none;
+            font-weight: bold;
+            text-shadow: 0 1px 1px rgba(0,0,0,0.2);
+        }
+
+        /* Кнопка завершения */
+        .end-btn {
+            padding: 6px 12px;
+            background: linear-gradient(135deg, #ff9800 0%, #f57c00 100%);
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            margin-top: 5px;
+            width: 100%;
+            transition: all 0.3s;
+        }
+
+        .end-btn:hover {
+            background: linear-gradient(135deg, #f57c00 0%, #e65100 100%);
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(245, 124, 0, 0.3);
+        }
+
+        /* Время до окончания */
+        .remaining-time {
+            color: #d32f2f;
+            font-size: 0.85rem;
+            font-weight: bold;
+            margin-top: 5px;
+            padding: 3px 8px;
+            background: rgba(255, 235, 238, 0.7);
+            border-radius: 4px;
+            display: inline-block;
+            animation: blink 1.5s infinite;
+        }
+
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.7; }
+        }
+
+        /* Счетчик фильтров */
+        .filter-count {
+            display: inline-block;
+            background: #667eea;
+            color: white;
+            font-size: 12px;
+            padding: 2px 6px;
+            border-radius: 10px;
+            margin-left: 5px;
+        }
+
+        .clear-filters-btn {
+            width: 100%;
+            padding: 10px;
+            margin-top: 10px;
+            background: #f8f9ff;
+            color: #667eea;
+            border: 1px solid #667eea;
+            border-radius: 6px;
+            cursor: pointer;
+            text-align: center;
+            transition: all 0.3s;
+        }
+
+        .clear-filters-btn:hover {
+            background: #667eea;
+            color: white;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>
+                <i class="fas fa-calendar-alt"></i>
+                Запись на тренировки
+            </h1>
+            <button onclick="goBack()" class="back-btn">
+                <i class="fas fa-arrow-left"></i>
+                Назад
+            </button>
+        </div>
+
+        <div class="dashboard-grid">
+            <div class="sidebar">
+                <div class="filter-section">
+                    <h3><i class="far fa-calendar"></i> Дата</h3>
+                    <input type="text" id="datePicker" class="date-picker" placeholder="Выберите дату">
+                </div>
+
+                <div class="filter-section">
+                    <h3><i class="fas fa-dumbbell"></i> Тип тренировки</h3>
+                    <div id="workoutTypes"></div>
+                </div>
+
+                <div class="filter-section">
+                    <h3><i class="fas fa-user-tie"></i> Тренер</h3>
+                    <div id="trainers"></div>
+                    <button onclick="clearTrainerFilter()" class="clear-filters-btn" id="clearTrainerBtn" style="display: none;">
+                        <i class="fas fa-times"></i> Сбросить фильтр тренера
+                    </button>
+                </div>
+
+                <div class="info-card">
+                    <h4><i class="fas fa-info-circle"></i> Информация</h4>
+                    <p id="clientInfo">Загрузка...</p>
+                    <p id="subscriptionInfo">Проверяем абонемент...</p>
+                </div>
+            </div>
+
+            <div class="main-content">
+                <div class="section-header">
+                    <h2><i class="far fa-clock"></i> Доступные слоты 
+                        <span id="slotsCount" class="filter-count" style="display: none;"></span>
+                    </h2>
+                    <button onclick="loadAvailableSlots()" class="refresh-btn">
+                        <i class="fas fa-sync-alt"></i>
+                        Обновить
+                    </button>
+                </div>
+
+                <div id="slotsContainer" class="slots-grid">
+                    <div class="loading">
+                        <i class="fas fa-spinner fa-spin"></i>
+                        Загрузка доступных слотов...
+                    </div>
+                </div>
+
+                <div class="section-header my-bookings">
+                    <h2><i class="far fa-calendar-check"></i> Мои записи</h2>
+                    <button onclick="loadMyBookings()" class="refresh-btn">
+                        <i class="fas fa-sync-alt"></i>
+                        Обновить
+                    </button>
+                </div>
+
+                <div id="bookingsContainer" class="bookings-list">
+                    <div class="loading">
+                        <i class="fas fa-spinner fa-spin"></i>
+                        Загрузка ваших записей...
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Модальное окно для записи -->
+    <div id="bookingModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>Запись на тренировку</h3>
+                <button onclick="closeModal()" class="close-btn">&times;</button>
+            </div>
+            <form id="bookingForm" onsubmit="bookWorkout(event)">
+                <div class="form-group">
+                    <label for="workoutType">Тип тренировки *</label>
+                    <select id="workoutType" required>
+                        <option value="">Выберите тип тренировки</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="selectedTrainer">Тренер *</label>
+                    <select id="selectedTrainer" required>
+                        <option value="">Выберите тренера</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="selectedDate">Дата и время *</label>
+                    <input type="text" id="selectedDate" readonly required>
+                </div>
+
+                <div class="form-group">
+                    <label for="duration">Длительность (минуты)</label>
+                    <input type="number" id="duration" value="60" min="30" max="180" step="30">
+                </div>
+
+                <div class="form-group">
+                    <label for="notes">Комментарий</label>
+                    <textarea id="notes" placeholder="Дополнительные пожелания..."></textarea>
+                </div>
+
+                <button type="submit" class="submit-btn" id="submitBooking">
+                    <i class="fas fa-calendar-plus"></i>
+                    Записаться
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/ru.js"></script>
+    <script>
+        // Проверка авторизации
+        const token = localStorage.getItem('token');
+        const user = JSON.parse(localStorage.getItem('user') || '{}');
+        
+        if (!token || !user.id) {
+            window.location.href = 'login.html';
+            throw new Error("Пользователь не авторизован");
+        }
+
+        // Конфигурация API
+        const API_BASE = 'http://localhost:8080';
+        const BOOKING_API_URL = 'http://localhost:8003';
+        
+        // Глобальные переменные
+        let currentClientId = null;
+        let currentSubscription = null;
+        let workoutTypes = [];
+        let trainers = [];
+        let availableSlots = [];
+        let myBookings = [];
+        let selectedSlot = null;
+        
+        // Фильтры
+        let activeFilters = {
+            date: null,
+            workoutType: 'all',
+            trainer: 'all'
+        };
+
+        // Инициализация
+     document.addEventListener('DOMContentLoaded', function() {
+        initializeDatePicker();
+        loadClientInfo();
+        loadWorkoutTypes();
+        loadTrainersWithSpecializations(); 
+        loadAvailableSlots();
+        loadMyBookings();
+    });
+
+        // Инициализация календаря
+       function initializeDatePicker() {
+            // Получаем текущую дату
+            const today = new Date();
+            // Создаем дату на неделю вперед
+            const weekLater = new Date();
+            weekLater.setDate(today.getDate() + 7);
+            
+            flatpickr("#datePicker", {
+                locale: "ru",
+                dateFormat: "Y-m-d",
+                defaultDate: today,
+                minDate: today,
+                maxDate: weekLater,  // Ограничиваем неделей вперед
+                onChange: function(selectedDates, dateStr) {
+                    activeFilters.date = dateStr;
+                    loadAvailableSlots(dateStr);
+                    updateSlotsCount();
+                }
+            });
+        }
+
+        // Загрузка информации о клиенте
+        async function loadClientInfo() {
+            try {
+                const token = localStorage.getItem('token');
+                const user = JSON.parse(localStorage.getItem('user') || '{}');
+                
+                if (!token || !user.id) {
+                    window.location.href = 'login.html';
+                    return;
+                }
+                
+                currentClientId = user.id;
+                
+                const clientResponse = await fetch(`http://localhost:8002/client/${user.id}`, {
+                    headers: {
+                        'Authorization': `Bearer ${token}`
+                    }
+                });
+                
+                if (clientResponse.ok) {
+                    const client = await clientResponse.json();
+                    document.getElementById('clientInfo').innerHTML = 
+                        `${client.full_name || `<strong>Клиент:</strong> ${user.full_name}`}`;
+                }
+                
+                const subResponse = await fetch(`http://localhost:8002/client/${user.id}`, {
+                    headers: {
+                        'Authorization': `Bearer ${token}`
+                    }
+                });
+                
+                if (subResponse.ok) {
+                    const subscriptions = await subResponse.json();
+                    if (subscriptions && subscriptions.length > 0) {
+                        currentSubscription = subscriptions.find(sub => 
+                            sub.status === 'active' && 
+                            new Date(sub.end_date) >= new Date()
+                        );
+                        
+                        if (currentSubscription) {
+                            document.getElementById('subscriptionInfo').innerHTML = `
+                                <strong>Абонемент:</strong> ${currentSubscription.subscription_type?.name || 'Неизвестный тип'}<br>
+                                <strong>Статус:</strong> ${currentSubscription.status}<br>
+                                <strong>Осталось дней:</strong> ${Math.max(0, Math.ceil((new Date(currentSubscription.end_date) - new Date()) / (1000 * 60 * 60 * 24)))}<br>
+                                <strong>Посещений:</strong> ${currentSubscription.entries_count}<br>
+                                <strong>Всего посещений:</strong> ${currentSubscription.entries_limit}<br>
+                            `;
+                        } else {
+                            document.getElementById('subscriptionInfo').innerHTML = 
+                                '<span style="color: #f44336">Нет активного абонемента</span>';
+                        }
+                    } else {
+                        document.getElementById('subscriptionInfo').innerHTML = 
+                            '<span style="color: #f44336">Нет активного абонемента</span>';
+                    }
+                }
+            } 
+            catch (error) {
+                    console.error('Ошибка загрузки информации о клиенте:', error);
+                    document.getElementById('clientInfo').textContent = 'Ошибка загрузки';
+                    document.getElementById('subscriptionInfo').innerHTML = 
+                        '<span style="color: #f44336">Ошибка загрузки абонемента</span>';
+            }
+        }
+
+        // Загрузка типов тренировок
+        async function loadWorkoutTypes() {
+            try {
+                const response = await fetch(`${BOOKING_API_URL}/workout-types`);
+                if (response.ok) {
+                    workoutTypes = await response.json();
+                    
+                    const container = document.getElementById('workoutTypes');
+                    let html = '<button onclick="filterByWorkoutType(\'all\')" class="filter-btn active">Все типы</button>';
+                    
+                    workoutTypes.forEach(type => {
+                        if (type.is_active) {
+                            const displayType = getWorkoutDisplayType(type.type);
+                            
+                            html += `
+                                <button onclick="filterByWorkoutType(${type.id})" class="filter-btn" 
+                                        data-keywords="${type.keywords ? type.keywords.join(',') : ''}">
+                                    ${type.name} (${displayType})
+                                </button>
+                            `;
+                        }
+                    });
+                    
+                    container.innerHTML = html;
+                    
+                    // Обновляем селект в модальном окне
+                    updateWorkoutTypeSelect();
+                }
+            } catch (error) {
+                console.error('Ошибка загрузки типов тренировок:', error);
+            }
+        }
+
+        async function loadTrainersWithSpecializations() {
+            try {
+                const response = await fetch(`${BOOKING_API_URL}/trainers-with-specializations`);
+                if (response.ok) {
+                    trainers = await response.json();
+                    
+                    const container = document.getElementById('trainers');
+                    let html = '<button onclick="filterByTrainer(\'all\')" class="filter-btn active">Все тренеры</button>';
+                    
+                    trainers.forEach(trainer => {
+                        html += `
+                            <button onclick="filterByTrainer(${trainer.id})" class="filter-btn" 
+                                    data-trainer-id="${trainer.id}"
+                                    data-specializations="${trainer.specializations ? trainer.specializations.join(',') : ''}">
+                                ${trainer.full_name} - ${trainer.position}
+                            </button>
+                        `;
+                    });
+                    
+                    container.innerHTML = html;
+                }
+            } catch (error) {
+                console.error('Ошибка загрузки тренеров:', error);
+            }
+        }
+
+        // Функция для обновления селекта типов тренировок с фильтрацией по тренеру
+        function updateWorkoutTypeSelect(selectedTrainerId = null) {
+            const workoutTypeSelect = document.getElementById('workoutType');
+            workoutTypeSelect.innerHTML = '<option value="">Выберите тип тренировки</option>';
+            
+            // Если выбран тренер, фильтруем типы тренировок по его специализациям
+            let filteredWorkoutTypes = workoutTypes;
+            
+            if (selectedTrainerId && selectedTrainerId !== 'all') {
+                const selectedTrainer = trainers.find(t => t.id == selectedTrainerId);
+                if (selectedTrainer && selectedTrainer.specializations) {
+                    filteredWorkoutTypes = workoutTypes.filter(workoutType => {
+                        // Проверяем совпадение ключевых слов
+                        const workoutKeywords = workoutType.keywords || [];
+                        const trainerSpecializations = selectedTrainer.specializations || [];
+                        
+                        // Ищем пересечение ключевых слов тренировки и специализаций тренера
+                        return workoutKeywords.some(keyword => 
+                            trainerSpecializations.some(spec => 
+                                spec.toLowerCase().includes(keyword.toLowerCase()) || 
+                                keyword.toLowerCase().includes(spec.toLowerCase())
+                            )
+                        );
+                    });
+                    
+                    // Если после фильтрации нет доступных типов, показываем сообщение
+                    if (filteredWorkoutTypes.length === 0) {
+                        workoutTypeSelect.innerHTML += `
+                            <option value="" disabled>
+                                У выбранного тренера нет подходящих тренировок
+                            </option>
+                        `;
+                        return;
+                    }
+                }
+            }
+            
+            // Добавляем отфильтрованные типы тренировок
+            filteredWorkoutTypes.forEach(type => {
+                if (type.is_active) {
+                    const displayType = getWorkoutDisplayType(type.type);
+                    workoutTypeSelect.innerHTML += `
+                        <option value="${type.id}">
+                            ${type.name} (${displayType})
+                        </option>
+                    `;
+                }
+            });
+        }
+
+        function getWorkoutDisplayType(typeStr) {
+            if (!typeStr) return 'Индив.';
+            
+            const typeLower = (typeStr || '').toLowerCase().trim();
+            
+            if (typeLower.includes('групп') || 
+                typeLower.includes('group') ||
+                typeLower === 'гр' ||
+                typeLower.includes('общ')) {
+                return 'Групп.';
+            }
+            
+            return 'Индив.';
+        }
+
+        // Загрузка тренеров
+        async function loadTrainers() {
+            try {
+                const response = await fetch(`http://localhost:8005/employees`);
+                if (response.ok) {
+                    const data = await response.json();
+                    trainers = data.employees || data;
+                    
+                    const container = document.getElementById('trainers');
+                    let html = '<button onclick="filterByTrainer(\'all\')" class="filter-btn active">Все тренеры</button>';
+                    
+                    trainers.forEach(trainer => {
+                        html += `
+                            <button onclick="filterByTrainer(${trainer.id})" class="filter-btn" data-trainer-id="${trainer.id}">
+                                ${trainer.full_name} - ${trainer.position}
+                            </button>
+                        `;
+                    });
+                    
+                    container.innerHTML = html;
+                }
+            } catch (error) {
+                console.error('Ошибка загрузки тренеров:', error);
+            }
+        }
+
+        // Загрузка доступных слотов
+        async function loadAvailableSlots(date = null) {
+            try {
+                const container = document.getElementById('slotsContainer');
+                container.innerHTML = `
+                    <div class="loading">
+                        <i class="fas fa-spinner fa-spin"></i>
+                        Загрузка доступных слотов...
+                    </div>
+                `;
+                
+                let dateFrom;
+                if (date && typeof date === 'string') {
+                    dateFrom = date;
+                } else if (date instanceof Date) {
+                    dateFrom = date.toISOString().split('T')[0];
+                } else {
+                    const today = new Date();
+                    dateFrom = today.toISOString().split('T')[0];
+                }
+                
+                const fromDate = new Date(dateFrom);
+                const dateTo = new Date(fromDate);
+                dateTo.setDate(dateTo.getDate() + 2);
+                const formattedDateTo = dateTo.toISOString().split('T')[0];
+                        
+                const url = `${BOOKING_API_URL}/schedule/available-slots?date_from=${dateFrom}&date_to=${formattedDateTo}`;
+                
+                const response = await fetch(
+                    url,
+                    {
+                        method: 'GET',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        }
+                    }
+                );
+                
+                if (!response.ok) {
+                    throw new Error(`Ошибка HTTP: ${response.status}`);
+                }
+                
+                const data = await response.json();
+                availableSlots = data.available_slots || data;
+                
+                renderAvailableSlots();
+                updateSlotsCount();
+                
+            } catch (error) {
+                console.error('Ошибка загрузки слотов:', error);
+                document.getElementById('slotsContainer').innerHTML = `
+                    <div class="error">
+                        <i class="fas fa-exclamation-triangle"></i>
+                        Ошибка загрузки доступных слотов
+                    </div>
+                `;
+            }
+        }
+
+        // Применение фильтров к слотам
+        function applyFilters(slots) {
+            if (!slots || !Array.isArray(slots)) return [];
+            
+            let filteredSlots = [...slots];
+            
+            // Фильтрация по типу тренировки
+            if (activeFilters.workoutType !== 'all') {
+                const selectedService = workoutTypes.find(t => t.id == activeFilters.workoutType);
+                if (selectedService) {
+                    const serviceKeywords = selectedService.keywords || [];
+                    
+                    filteredSlots = filteredSlots.filter(slot => {
+                        // Проверяем по названию тренировки
+                        const slotMatchesType = slot.workout_type && 
+                            slot.workout_type.toLowerCase().includes(selectedService.name.toLowerCase());
+                        
+                        // Если есть ключевые слова, проверяем совпадение специализаций
+                        if (serviceKeywords.length > 0 && slot.employee_id) {
+                            const trainer = trainers.find(t => t.id == slot.employee_id);
+                            if (trainer) {
+                                const trainerSpecializations = trainer.specializations || [];
+                                // Проверяем есть ли пересечение ключевых слов
+                                const hasMatchingSpecialization = serviceKeywords.some(keyword =>
+                                    trainerSpecializations.some(spec =>
+                                        spec.toLowerCase().includes(keyword.toLowerCase()) ||
+                                        keyword.toLowerCase().includes(spec.toLowerCase())
+                                    )
+                                );
+                                return slotMatchesType || hasMatchingSpecialization;
+                            }
+                        }
+                        
+                        return slotMatchesType;
+                    });
+                }
+            }
+            
+            // Фильтрация по тренеру
+            if (activeFilters.trainer !== 'all') {
+                filteredSlots = filteredSlots.filter(slot => 
+                    slot.employee_id == activeFilters.trainer || 
+                    slot.employee_name === trainers.find(t => t.id == activeFilters.trainer)?.full_name
+                );
+            }
+            
+            return filteredSlots;
+        }
+
+        // Отображение доступных слотов с учетом фильтров
+        function renderAvailableSlots() {
+            const container = document.getElementById('slotsContainer');
+            
+            if (!availableSlots || availableSlots.length === 0) {
+                container.innerHTML = `
+                    <div class="empty">
+                        <i class="fas fa-calendar-times"></i>
+                        <p>Нет доступных слотов для записи</p>
+                    </div>
+                `;
+                return;
+            }
+            
+            const filteredSlots = applyFilters(availableSlots);
+            
+            if (filteredSlots.length === 0) {
+                container.innerHTML = `
+                    <div class="empty">
+                        <i class="fas fa-filter"></i>
+                        <p>Нет слотов, соответствующих выбранным фильтрам</p>
+                        <button onclick="clearAllFilters()" class="clear-filters-btn" style="margin-top: 15px; width: auto;">
+                            <i class="fas fa-times"></i> Сбросить все фильтры
+                        </button>
+                    </div>
+                `;
+                return;
+            }
+            
+            const html = filteredSlots.map(slot => {
+                const slotDate = new Date(slot.start_time || slot.startTime);
+                const isBooked = myBookings.some(booking => 
+                    new Date(booking.start_time).getTime() === slotDate.getTime()
+                );
+                
+                return `
+                    <div class="slot-card ${isBooked ? 'booked' : ''}">
+                        <div class="slot-header">
+                            <div>
+                                <div class="slot-time">
+                                    ${slotDate.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}
+                                </div>
+                                <div class="slot-date">
+                                    ${slotDate.toLocaleDateString('ru-RU', { weekday: 'short', day: 'numeric', month: 'short' })}
+                                </div>
+                            </div>
+                            <span class="slot-type">${slot.workout_type || 'Тренировка'}</span>
+                        </div>
+                        
+                        <div class="slot-trainer">
+                            <i class="fas fa-user-tie"></i>
+                            ${slot.employee_name || 'Тренер'}
+                        </div>
+                        
+                        <button 
+                            onclick="${isBooked ? `cancelBooking(${myBookings.find(b => new Date(b.start_time).getTime() === slotDate.getTime())?.id})` : `openBookingModal(${JSON.stringify(slot).replace(/"/g, '&quot;')})`}" 
+                            class="book-btn ${isBooked ? 'booked' : ''}"
+                            ${!currentSubscription ? 'disabled' : ''}
+                        >
+                            ${isBooked ? 'Отменить запись' : 'Записаться'}
+                        </button>
+                    </div>
+                `;
+            }).join('');
+            
+            container.innerHTML = html;
+        }
+
+        // Фильтрация по типу тренировки
+        function filterByWorkoutType(typeId) {
+            activeFilters.workoutType = typeId;
+            
+            const buttons = document.querySelectorAll('#workoutTypes .filter-btn');
+            buttons.forEach(btn => btn.classList.remove('active'));
+            event.target.classList.add('active');
+            
+            renderAvailableSlots();
+            updateSlotsCount();
+        }
+
+        // Фильтрация по тренеру
+        function filterByTrainer(trainerId) {
+            activeFilters.trainer = trainerId;
+            
+            const buttons = document.querySelectorAll('#trainers .filter-btn');
+            buttons.forEach(btn => btn.classList.remove('active'));
+            event.target.classList.add('active');
+            
+            const clearBtn = document.getElementById('clearTrainerBtn');
+            clearBtn.style.display = trainerId === 'all' ? 'none' : 'block';
+            
+            // Обновляем фильтрацию слотов
+            renderAvailableSlots();
+            updateSlotsCount();
+        }
+
+        // Сброс фильтра тренера
+        function clearTrainerFilter() {
+            activeFilters.trainer = 'all';
+            
+            const buttons = document.querySelectorAll('#trainers .filter-btn');
+            buttons.forEach(btn => btn.classList.remove('active'));
+            buttons[0].classList.add('active');
+            
+            const clearBtn = document.getElementById('clearTrainerBtn');
+            clearBtn.style.display = 'none';
+            
+            renderAvailableSlots();
+            updateSlotsCount();
+        }
+
+        // Сброс всех фильтров
+        function clearAllFilters() {
+            activeFilters = {
+                date: null,
+                workoutType: 'all',
+                trainer: 'all'
+            };
+            
+            // Сброс кнопок фильтрации
+            const workoutButtons = document.querySelectorAll('#workoutTypes .filter-btn');
+            workoutButtons.forEach(btn => btn.classList.remove('active'));
+            workoutButtons[0].classList.add('active');
+            
+            const trainerButtons = document.querySelectorAll('#trainers .filter-btn');
+            trainerButtons.forEach(btn => btn.classList.remove('active'));
+            trainerButtons[0].classList.add('active');
+            
+            document.getElementById('clearTrainerBtn').style.display = 'none';
+            document.getElementById('datePicker').value = '';
+            
+            renderAvailableSlots();
+            updateSlotsCount();
+        }
+
+        // Обновление счетчика слотов
+        function updateSlotsCount() {
+            const filteredSlots = applyFilters(availableSlots);
+            const countElement = document.getElementById('slotsCount');
+            
+            if (filteredSlots.length > 0) {
+                countElement.textContent = filteredSlots.length;
+                countElement.style.display = 'inline-block';
+            } else {
+                countElement.style.display = 'none';
+            }
+        }
+
+        // Загрузка моих записей
+        async function loadMyBookings() {
+            try {
+                if (!currentClientId) return;
+                
+                try {
+                    const updateResponse = await fetch(
+                        `${BOOKING_API_URL}/schedule/update-workout-statuses`,
+                        {
+                            method: 'POST',
+                            headers: {
+                                'Authorization': `Bearer ${token}`
+                            }
+                        }
+                    );
+                    
+                    if (updateResponse.ok) {
+                        const updateData = await updateResponse.json();
+                        if (updateData.started_count > 0 || updateData.ended_count > 0) {          
+                        }
+                    }
+                } catch (updateError) {
+                    console.error('Ошибка обновления статусов:', updateError);
+                }
+                
+                const response = await fetch(`${BOOKING_API_URL}/schedule/client/${user.id}`);
+                if (response.ok) {
+                    myBookings = await response.json();
+                    renderMyBookings();
+                }
+            } catch (error) {
+                console.error('Ошибка загрузки моих записей:', error);
+            }
+        }
+
+        // Отображение моих записей
+        function renderMyBookings() {
+            const container = document.getElementById('bookingsContainer');
+            
+            if (!myBookings || myBookings.length === 0) {
+                container.innerHTML = `
+                    <div class="empty">
+                        <i class="far fa-calendar-times"></i>
+                        <p>У вас нет запланированных тренировок</p>
+                    </div>
+                `;
+                return;
+            }
+            
+            myBookings.sort((a, b) => {
+                const aStatus = getWorkoutDisplayStatus(a).status;
+                const bStatus = getWorkoutDisplayStatus(b).status;
+                
+                const priority = {
+                    'active': 1,
+                    'scheduled': 2,
+                    'completed': 3,
+                    'cancelled': 4
+                };
+                
+                if (priority[aStatus] !== priority[bStatus]) {
+                    return priority[aStatus] - priority[bStatus];
+                }
+                
+                const aDate = new Date(a.start_time);
+                const bDate = new Date(b.start_time);
+                return aDate - bDate;
+            });
+            
+            const html = myBookings.map(booking => {
+                const startTimeUTC = new Date(booking.start_time);
+                const endTimeUTC = new Date(booking.end_time);
+
+                const startTime = new Date(startTimeUTC.getTime() + (5 * 60 * 60 * 1000));
+                const endTime = new Date(endTimeUTC.getTime() + (5 * 60 * 60 * 1000))
+
+                const displayStatus = getWorkoutDisplayStatus(booking);
+                const now = new Date();
+                
+                const canCancel = displayStatus.status === 'scheduled' && 
+                                (startTime - now) > 2 * 60 * 60 * 1000;
+                
+                let remainingHtml = '';
+                if (displayStatus.status === 'active') {
+                    const remainingMs = endTime - now;
+                    const remainingMinutes = Math.floor(remainingMs / (1000 * 60));
+                    remainingHtml = `<div class="remaining-time">⏳ Осталось: ${remainingMinutes} мин.</div>`;
+                }
+                
+                return `
+                    <div class="booking-item ${displayStatus.status === 'active' ? 'active-workout' : ''}">
+                        <div class="booking-info">
+                            <h4>${booking.workout_type || 'Тренировка'}</h4>
+                            <p>Тренер: ${booking.employee_name || 'Не указан'}</p>
+                            <div class="booking-time">
+                                ${startTime.toLocaleDateString('ru-RU')} 
+                                ${startTime.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })} - 
+                                ${endTime.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}
+                            </div>
+                            ${remainingHtml}
+                        </div>
+                        <div>
+                            <span class="booking-status status-${displayStatus.status}">
+                                ${displayStatus.text}
+                            </span>
+                            ${displayStatus.status === 'scheduled' ? 
+                                `<button onclick="cancelBooking(${booking.id})" class="cancel-btn" ${!canCancel ? 'disabled' : ''}>
+                                    Отменить
+                                </button>` 
+                                : ''
+                            }
+                        </div>
+                    </div>
+                `;
+            }).join('');
+            
+            container.innerHTML = html;
+        }
+
+        // Функция для определения статуса тренировки
+        function getWorkoutDisplayStatus(booking) {
+            const startTimeUTC = new Date(booking.start_time);
+            const endTimeUTC = new Date(booking.end_time);
+
+            const startTime = new Date(startTimeUTC.getTime() + (5 * 60 * 60 * 1000));
+            const endTime = new Date(endTimeUTC.getTime() + (5 * 60 * 60 * 1000))
+
+            const now = new Date();
+            
+            if (booking.status === 'cancelled') {
+                return { status: 'cancelled', text: 'Отменена' };
+            }
+            if (booking.status === 'completed') {
+                return { status: 'completed', text: 'Проведена' };
+            }
+            if (booking.status === 'active') {
+                return { status: 'active', text: 'Проводится' };
+            }
+            
+            if (now >= startTime && now <= endTime) {
+                return { status: 'active', text: 'Проводится' };
+            } else if (now > endTime) {
+                return { status: 'completed', text: 'Проведена' };
+            } else {
+                return { status: 'scheduled', text: 'Запланирована' };
+            }
+        }
+
+        // Открытие модального окна для записи
+        function openBookingModal(slot) {
+            if (!currentSubscription) {
+                alert('У вас нет активного абонемента для записи на тренировки.');
+                return;
+            }
+            
+            if(getAvailableVisitsCount() == 0){
+                alert('У вас кончились доступные посещения.');
+                return;
+            }
+
+            else{       
+                selectedSlot = slot;
+                
+                document.getElementById('selectedDate').value = 
+                    `${new Date(slot.start_time).toLocaleString('ru-RU')}`;
+                
+                // Заполняем селект тренеров
+                const trainerSelect = document.getElementById('selectedTrainer');
+                trainerSelect.innerHTML = '<option value="">Выберите тренера</option>';
+                
+                trainers.forEach(trainer => {
+                    trainerSelect.innerHTML += `<option value="${trainer.id}">${trainer.full_name} - ${trainer.position}</option>`;
+                });
+                
+                // Если в слоте указан тренер, выбираем его
+                if (slot.employee_id) {
+                    trainerSelect.value = slot.employee_id;
+                    // Обновляем типы тренировок в зависимости от выбранного тренера
+                    updateWorkoutTypeSelect(slot.employee_id);
+                } else {
+                    // Иначе показываем все типы тренировок
+                    updateWorkoutTypeSelect();
+                }
+                
+                // Добавляем обработчик изменения выбора тренера
+                trainerSelect.onchange = function() {
+                    updateWorkoutTypeSelect(this.value);
+                };
+                
+                document.getElementById('bookingModal').style.display = 'flex';
+            }
+        }
+
+        // Закрытие модального окна
+        function closeModal() {
+            document.getElementById('bookingModal').style.display = 'none';
+            selectedSlot = null;
+        }
+
+        function getAvailableVisitsCount() {
+            // 1. Считаем запланированные тренировки
+            let scheduledCount = 0;
+            if (myBookings && myBookings.length > 0) {
+                scheduledCount = myBookings.filter(booking => {
+                    const displayStatus = getWorkoutDisplayStatus(booking);
+                    return displayStatus.status === 'scheduled';
+                }).length;
+            }
+            
+            // 2. Пытаемся получить данные из переменной currentSubscription
+            let entriesCount = 0;
+            let entriesLimit = 0;
+            let subscriptionActive = false;
+            
+            if (typeof currentSubscription !== 'undefined' && currentSubscription) {
+                entriesCount = currentSubscription.entries_count || 0;
+                entriesLimit = currentSubscription.entries_limit || 0;
+                subscriptionActive = currentSubscription.status === 'active' && 
+                                    new Date(currentSubscription.end_date) >= new Date();
+            }
+            
+            // 3. Если нет данных в currentSubscription, пробуем получить из HTML
+            if (!subscriptionActive) {
+                const subscriptionElement = document.getElementById('subscriptionInfo');
+                if (subscriptionElement) {
+                    const subscriptionText = subscriptionElement.textContent || subscriptionElement.innerText;
+                    
+                    const entriesMatch = subscriptionText.match(/Посещений:\s*(\d+)/);
+                    const limitMatch = subscriptionText.match(/Всего посещений:\s*(\d+)/);
+                    const statusMatch = subscriptionText.match(/Статус:\s*(\w+)/);
+                    
+                    if (entriesMatch && limitMatch && statusMatch) {
+                        entriesCount = parseInt(entriesMatch[1]);
+                        entriesLimit = parseInt(limitMatch[1]);
+                        subscriptionActive = statusMatch[1].toLowerCase() === 'active';
+                    }
+                }
+            }
+            
+            // 4. Если нет активного абонемента, возвращаем 0
+            if (!subscriptionActive) {
+                console.log('Активный абонемент не найден - доступных посещений: 0');
+                return 0;
+            }
+            
+            // 5. Рассчитываем оставшиеся доступные посещения
+            // Формула: Всего посещений - (Использовано + Запланировано)
+            const availableVisits = Math.max(0, entriesLimit - (entriesCount + scheduledCount));           
+            return availableVisits;
+        }
+
+        // Функция определения доступных зон для клиента
+        function getAvailableZones() {
+            // Словарь для результата
+            const availableZones = {};
+            
+            // Проверяем наличие currentSubscription
+            if (typeof currentSubscription === 'undefined' || !currentSubscription) {
+                console.log('Активный абонемент не найден - доступных зон нет');
+                return availableZones;
+            }
+            
+            // Проверяем активность абонемента
+            const subscriptionActive = currentSubscription.status === 'active' && 
+                                    new Date(currentSubscription.end_date) >= new Date();
+            
+            if (!subscriptionActive) {
+                console.log('Абонемент не активен - доступных зон нет');
+                return availableZones;
+            }
+            
+            // Получаем доступные зоны из subscription_type.zone_access
+            let zoneAccess = '';
+            
+            // Проверяем разные возможные места хранения зон
+            if (currentSubscription.subscription_type && currentSubscription.subscription_type.zone_access) {
+                zoneAccess = currentSubscription.subscription_type.zone_access;
+                console.log('zone_access из subscription_type:', zoneAccess);
+            } 
+            // Дополнительная проверка на случай, если зоны все же в другом месте
+            else if (currentSubscription.zones) {
+                zoneAccess = currentSubscription.zones;
+                console.log('zones из currentSubscription:', zoneAccess);
+            }
+            // Или если есть массив zones
+            else if (currentSubscription.zone_access) {
+                zoneAccess = currentSubscription.zone_access;
+                console.log('zone_access из currentSubscription:', zoneAccess);
+            }
+            
+            // Если zone_access - это строка с одной зоной
+            if (zoneAccess && typeof zoneAccess === 'string') {
+                // Очищаем строку от лишних пробелов
+                const cleanZone = zoneAccess.trim().toLowerCase();
+                
+                // Определяем доступные зоны на основе значения
+                // Если значение содержит несколько зон через запятую
+                if (cleanZone.includes(',')) {
+                    const zonesArray = cleanZone.split(',').map(zone => zone.trim());
+                    zonesArray.forEach(zone => {
+                        availableZones[zone] = true;
+                    });
+                } 
+                // Если это одна зона
+                else {
+                    // Создаем маппинг возможных значений
+                    const zoneMapping = {
+                        'gym': ['gym', 'тренажерный', 'зал', 'спортзал'],
+                        'pool': ['pool', 'бассейн', 'плавание'],
+                        'yoga': ['yoga', 'йога'],
+                    };
+                    
+                    // Находим соответствующую зону
+                    for (const [zoneKey, zoneVariants] of Object.entries(zoneMapping)) {
+                        if (zoneVariants.some(variant => cleanZone.includes(variant))) {
+                            availableZones[zoneKey] = true;
+                            break;
+                        }
+                    }
+                    
+                    // Если не нашли по маппингу, используем значение как есть
+                    if (Object.keys(availableZones).length === 0) {
+                        availableZones[cleanZone] = true;
+                    }
+                }
+            }
+            // Если zone_access - это массив
+            else if (Array.isArray(zoneAccess)) {
+                zoneAccess.forEach(zone => {
+                    if (zone && typeof zone === 'string') {
+                        availableZones[zone.trim().toLowerCase()] = true;
+                    }
+                });
+            }
+            
+            console.log('Доступные зоны:', availableZones);
+            return availableZones;
+        }
+
+        // Запись на тренировку
+        async function bookWorkout(event) {
+            event.preventDefault();
+            
+            const token = localStorage.getItem('token');
+            const user = JSON.parse(localStorage.getItem('user') || '{}');
+            const clientId = user.id;
+            
+            if (!clientId || !currentSubscription) {
+                alert('Ошибка: нет информации о клиенте или активного абонемента');
+                return;
+            }
+            
+            const serviceId = document.getElementById('workoutType').value;
+            const employeeId = document.getElementById('selectedTrainer').value;
+            const duration = document.getElementById('duration').value;
+            const notes = document.getElementById('notes').value;
+            
+            if (!serviceId || !employeeId || !selectedSlot) {
+                alert('Пожалуйста, заполните все обязательные поля');
+                return;
+            }
+            
+            // Находим выбранную услугу
+            const selectedService = workoutTypes.find(t => t.id == serviceId);
+            if (!selectedService) {
+                alert('Ошибка: выбранный тип тренировки не найден');
+                return;
+            }
+            
+            // Проверка доступности зоны
+            const availableZones = getAvailableZones();
+            const serviceZone = selectedService.type; // Получаем зону из типа тренировки
+            
+            if (serviceZone && availableZones && Object.keys(availableZones).length > 0) {
+                // Создаем карту соответствия названий зон
+                const zoneMap = {
+                    'gym': ['gym', 'тренажерный зал', 'зал', 'спортзал'],
+                    'pool': ['pool', 'бассейн', 'плавание'],
+                    'yoga': ['yoga', 'йога']
+                };
+                
+                // Проверяем доступность зоны
+                let zoneAvailable = false;
+                let zoneKey = null;
+                
+                // Ищем соответствие зоны в доступных
+                for (const [key, zoneNames] of Object.entries(zoneMap)) {
+                    if (zoneNames.some(name => 
+                        serviceZone.toLowerCase().includes(name.toLowerCase()) ||
+                        name.toLowerCase().includes(serviceZone.toLowerCase())
+                    )) {
+                        zoneKey = key;
+                        zoneAvailable = availableZones[key] === true;
+                        break;
+                    }
+                }
+                
+                // Если зона не найдена в маппинге, пробуем найти прямое соответствие
+                if (!zoneKey && serviceZone in availableZones) {
+                    zoneKey = serviceZone;
+                    zoneAvailable = availableZones[serviceZone] === true;
+                }
+                
+                if (!zoneAvailable) {
+                    // Определяем название зоны для сообщения пользователю
+                    let zoneName = serviceZone;
+                    if (zoneKey) {
+                        const zoneDisplayNames = {
+                            'gym': 'тренажерный зал',
+                            'pool': 'бассейн',
+                            'yoga': 'йога'
+                        };
+                        zoneName = zoneDisplayNames[zoneKey] || zoneKey;
+                    }
+                    
+                    alert(`У вас нет доступа в зону "${zoneName}".\n\nПриобретите доступ к ней в "Дополнительных услугах"`);
+                    return; 
+                }
+            }
+            
+            const submitBtn = document.getElementById('submitBooking');
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Запись...';
+            
+            try {
+                const startTime = new Date(selectedSlot.start_time);
+                
+                const workoutData = {
+                    workout_type: selectedService.name,
+                    employee_id: parseInt(employeeId),
+                    start_time: startTime.toISOString(),
+                    duration_minutes: parseInt(duration) || selectedService.duration_minutes || 60,
+                    notes: notes
+                };
+                
+                // Добавляем service_id в URL
+                const url = `${BOOKING_API_URL}/schedule/workout?client_id=${clientId}&service_id=${serviceId}`;
+                
+                const response = await fetch(
+                    url,
+                    {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Authorization': `Bearer ${token}`
+                        },
+                        body: JSON.stringify(workoutData)
+                    }
+                );
+                
+                if (!response.ok) {
+                    const errorData = await response.json();
+                    throw new Error(errorData.detail || 'Ошибка записи');
+                }
+                
+                const result = await response.json();
+                
+                let successMessage = `Успешно записаны на тренировку!\n`;
+                successMessage += `Тип: ${selectedService.name}\n`;
+                
+                alert(successMessage);
+                
+                closeModal();
+                loadAvailableSlots();
+                loadMyBookings();
+                
+            } catch (error) {
+                console.error('Ошибка записи:', error);
+                alert(`Ошибка записи: ${error.message}`);
+            } finally {
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = '<i class="fas fa-calendar-plus"></i> Записаться';
+            }
+        }
+
+        // Отмена записи
+        async function cancelBooking(workoutId) {
+            if (!confirm('Вы уверены, что хотите отменить запись?')) {
+                return;
+            }
+            
+            try {
+                const response = await fetch(
+                    `${BOOKING_API_URL}/schedule/${workoutId}/cancel?client_id=${currentClientId}`,
+                    {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        }
+                    }
+                );
+                
+                if (!response.ok) {
+                    throw new Error('Ошибка отмены записи');
+                }
+                
+                alert('Запись успешно отменена');
+                loadAvailableSlots();
+                loadMyBookings();
+                
+            } catch (error) {
+                console.error('Ошибка отмены записи:', error);
+                alert('Не удалось отменить запись');
+            }
+        }
+
+        // Вспомогательные функции
+        function getStatusText(status) {
+            const statusMap = {
+                'scheduled': 'Запланирована',
+                'cancelled': 'Отменена',
+                'completed': 'Проведена',
+                'pending': 'Ожидает'
+            };
+            return statusMap[status] || status;
+        }
+
+        // Навигация
+        function goBack() {
+            window.history.back();
+        }
+
+        function startWorkoutStatusMonitor() {
+            setInterval(() => {
+                const hasActiveWorkouts = myBookings?.some(booking => {
+                    const status = getWorkoutDisplayStatus(booking);
+                    return status.status === 'active';
+                });
+                
+                if (hasActiveWorkouts) {
+                    console.log('Обновление статусов активных тренировок...');
+                    renderMyBookings();
+                }
+            }, 30000);
+        }
+
+        // Экспорт функций
+        window.goBack = goBack;
+        window.loadAvailableSlots = loadAvailableSlots;
+        window.loadMyBookings = loadMyBookings;
+        window.openBookingModal = openBookingModal;
+        window.closeModal = closeModal;
+        window.cancelBooking = cancelBooking;
+        window.filterByWorkoutType = filterByWorkoutType;
+        window.filterByTrainer = filterByTrainer;
+        window.clearTrainerFilter = clearTrainerFilter;
+        window.clearAllFilters = clearAllFilters;
+
+        // Загружаем данные при загрузке страницы
+        window.addEventListener('load', () => {
+            loadAvailableSlots();
+            loadClientInfo();
+            loadMyBookings();
+            // startWorkoutStatusChecker();
+            startWorkoutStatusMonitor();
+        });
+    </script>
+</body>
+</html>

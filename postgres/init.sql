@@ -108,6 +108,7 @@ CREATE TABLE IF NOT EXISTS subscriptions.subscriptions
     subscription_type_id integer,
     start_date date NOT NULL,
     end_date date NOT NULL,
+    zones VARCHAR(500), 
     entries_count integer DEFAULT 0,
     entries_limit integer,
     status character varying(20) COLLATE pg_catalog."default" DEFAULT 'active'::character varying,
@@ -212,60 +213,3 @@ ALTER TABLE IF EXISTS payments.payments
     ON DELETE NO ACTION
     NOT VALID;
     
--- 1. Зоны доступа
-INSERT INTO access.zones (zone_type, description) VALUES
-('gym', 'Тренажерный зал'),
-('pool', 'Бассейн'),
-('yoga', 'Йога-зал'),
-('boxing', 'Боксерский ринг');
-
--- 2. Клиенты
-INSERT INTO clients.clients (full_name, phone, email, password_hash) VALUES
-('Иванов Иван', '+79161234567', 'ivanov@mail.ru', 'hash1'),
-('Петрова Анна', '+79169876543', 'petrova@mail.ru', 'hash2'),
-('Сидоров Алексей', '+79161112233', 'sidorov@mail.ru', 'hash3');
-
--- 3. Сотрудники
-INSERT INTO employees.employees (full_name, phone, salary, position) VALUES
-('Тренер Сергей', '+79165554433', 50000.00, 'старший тренер'),
-('Администратор Мария', '+79167778899', 40000.00, 'администратор'),
-('Инструктор Ольга', '+79163332211', 45000.00, 'инструктор йоги');
-
--- 4. Типы подписок
-INSERT INTO subscriptions.subscription_types (name, description, duration_days, price, max_entries, zone_access) VALUES
-('Базовый', 'Доступ в тренажерный зал', 30, 2000.00, 12, 'gym'),
-('Премиум', 'Полный доступ ко всем зонам', 30, 5000.00, 9999, 'gym,pool,yoga'),
-('Разовый', 'Разовое посещение', 1, 300.00, 1, 'gym');
-
--- 5. Подписки клиентов
-INSERT INTO subscriptions.subscriptions (client_id, subscription_type_id, start_date, end_date) VALUES
-(1, 1, '2024-01-01', '2024-01-31'),
-(2, 2, '2024-01-01', '2024-01-31'),
-(3, 3, '2024-01-15', '2024-01-15');
-
--- 6. Услуги
-INSERT INTO services.services (name, type, description, price, duration_minutes) VALUES
-('Персональная тренировка', 'training', 'Индивидуальная тренировка с тренером', 1500.00, 60),
-('Массаж', 'wellness', 'Спортивный массаж', 2000.00, 60),
-('Йога для начинающих', 'group', 'Групповое занятие по йоге', 800.00, 90);
-
--- 7. Оказанные услуги
-INSERT INTO services.provided_services ( price, service_date, subscription_id) VALUES
-(1500.00, '2024-01-10 10:00:00', 1),
-(800.00, '2024-01-11 18:00:00', 2);
-
--- 8. Расписание тренировок
-INSERT INTO schedule.workouts (workout_type, employee_id, start_time, end_time) VALUES
-('Силовая тренировка', 1, '2024-01-12 10:00:00', '2024-01-12 11:00:00'),
-('Йога', 3, '2024-01-12 18:00:00', '2024-01-12 19:30:00');
-
--- 9. Логи входов/выходов
-INSERT INTO access.entry_logs (client_id, zone_type, time, is_entry, subscription_id) VALUES
-(1, 1, '2024-01-10 09:30:00', true, 1),
-(1, 1, '2024-01-10 10:30:00', false, 1);
-
--- 10. Платежи
-INSERT INTO payments.payments (client_id, subscription_id, amount, payment_type) VALUES
-(1, 1, 2000.00, 'card'),
-(2, 2, 5000.00, 'cash'),
-(1, NULL, 1500.00, 'card');

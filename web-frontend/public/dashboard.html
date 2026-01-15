@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Личный кабинет - Фитнес-клуб "Vote Energy"</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: Arial, sans-serif; 
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+        }
+        .navbar {
+            background: #2c3e50;
+            color: white;
+            padding: 1rem 2rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .nav-brand a {
+            color: white;
+            text-decoration: none;
+            font-size: 1.3rem;
+            font-weight: bold;
+        }
+        .logout-btn {
+            background: #e74c3c;
+            color: white;
+            border: none;
+            padding: 0.5rem 1rem;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 2rem auto;
+            padding: 0 1rem;
+        }
+        .user-info {
+            background: white;
+            padding: 2rem;
+            border-radius: 10px;
+            margin: 1rem;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+        }
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 1.5rem;
+            background-color: white;
+            border-radius: 10px;
+            margin: 1rem;
+        }
+        .card {
+            background: white;
+            padding: 1.5rem;
+            border-radius: 10px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+            margin: 1rem
+        }
+        .card h3 {
+            color: #2c3e50;
+            margin-bottom: 1rem;
+            padding-bottom: 0.5rem;
+            border-bottom: 2px solid #3498db;
+        }
+        .sub-align {
+            margin: 1rem;
+            padding: 1rem;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 3rem;
+            color: #7f8c8d;
+        }
+        
+        .subscriptions-list {
+            margin-top: 1rem;
+        }
+
+        .subscription-item {
+            background: #f8f9fa;
+            border-radius: 8px;
+            padding: 1rem;
+            margin-bottom: 0.8rem;
+            border-left: 4px solid #3498db;
+        }
+
+        .subscription-item.active {
+            border-left-color: #2ecc71;
+        }
+
+        .subscription-item.expired {
+            border-left-color: #e74c3c;
+            opacity: 0.7;
+        }
+
+        .subscription-item h4 {
+            color: #2c3e50;
+            margin-bottom: 0.5rem;
+        }
+
+        .status-active {
+            color: #27ae60;
+            font-weight: bold;
+        }
+
+        .status-inactive {
+            color: #e74c3c;
+            font-weight: bold;
+        }
+
+        .subscription-card {
+            grid-column: span 2;
+        }
+
+        .subscription-items {
+            max-height: 400px;
+            overflow-y: auto;
+            margin-top: 1rem;
+        }
+
+        .subscription-item {
+            background: #f8f9fa;
+            border-radius: 8px;
+            padding: 1rem;
+            margin: 1rem;
+            border-left: 4px solid #3498db;
+            transition: all 0.3s ease;
+        }
+
+        .subscription-item.active {
+            border-left-color: #2ecc71;
+            background: #f0fff4;
+        }
+
+        .subscription-item.inactive {
+            border-left-color: #95a5a6;
+            opacity: 0.8;
+        }
+
+        .subscription-item.expiring {
+            border-left-color: #f39c12;
+            background: #fffaf0;
+        }
+
+        .subscription-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 0.5rem;
+        }
+
+        .subscription-header h4 {
+            color: #2c3e50;
+            margin: 0;
+        }
+
+        .subscription-status {
+            font-size: 0.8rem;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-weight: bold;
+        }
+
+        .subscription-status.active {
+            background: #d4edda;
+            color: #155724;
+        }
+
+        .subscription-status.inactive {
+            background: #f8d7da;
+            color: #721c24;
+        }
+
+        .subscription-details {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 0.5rem;
+            font-size: 0.9rem;
+        }
+
+        .subscription-details p {
+            margin: 0.3rem 0;
+        }
+
+        .subscription-header-right {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .btn-extend-subscription {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.3s ease;
+            padding: 0;
+            flex-shrink: 0;
+        }
+
+        .btn-extend-subscription:hover {
+            background-color: #45a049;
+            transform: scale(1.05);
+            box-shadow: 0 3px 6px rgba(0,0,0,0.1);
+        }
+
+        .btn-extend-subscription:active {
+            transform: scale(0.98);
+        }
+
+        .btn-extend-subscription svg {
+            width: 20px;
+            height: 20px;
+        }
+
+        .days-left {
+            font-weight: bold;
+            color: #2ecc71;
+        }
+
+        .days-left.warning {
+            color: #e74c3c;
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+
+        .subscription-warning {
+            background: #fff3cd;
+            color: #856404;
+            padding: 0.5rem;
+            border-radius: 4px;
+            margin-top: 0.5rem;
+            text-align: center;
+            font-weight: bold;
+            border: 1px solid #ffeaa7;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .btn-extend-subscription:disabled {
+            opacity: 0.7;
+            cursor: not-allowed;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 2rem;
+            color: #7f8c8d;
+        }
+
+        .empty-state p:first-child {
+            font-size: 1.2rem;
+            color: #2c3e50;
+            margin-bottom: 0.5rem;
+        }
+
+        .card-actions {
+            display: flex;
+            gap: 0.5rem;
+            margin: 1rem;   
+            align-items: center;
+        }
+
+        .primary-btn {
+            flex: 1;
+            background: #3498db;
+            color: white;
+            border: none;
+            padding: 0.8rem;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            height: 5rem;
+        }
+
+        .secondary-btn {
+            flex: 1;
+            background: #95a5a6;
+            color: white;
+            border: none;
+            padding: 0.8rem;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            height: 5rem;
+        }
+
+        .workout-items {
+            max-height: 400px;
+            overflow-y: auto;
+            margin-top: 1rem;
+        }
+
+        .workout-item {
+            background: #f8f9fa;
+            border-radius: 8px;
+            padding: 1rem;
+            margin-bottom: 1rem;
+            border-left: 4px solid #3498db;
+            transition: all 0.3s ease;
+        }
+
+        .workout-item.today {
+            border-left-color: #e74c3c;
+            background: #fff5f5;
+        }
+
+        .workout-item.soon {
+            border-left-color: #f39c12;
+            background: #fffaf0;
+        }
+
+        .workout-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 0.5rem;
+        }
+
+        .workout-header h4 {
+            color: #2c3e50;
+            margin: 0;
+        }
+
+        .workout-time-badge {
+            background: #3498db;
+            color: white;
+            padding: 4px 8px;
+            border-radius: 12px;
+            font-size: 0.8rem;
+            font-weight: bold;
+        }
+
+        .workout-item.today .workout-time-badge {
+            background: #e74c3c;
+        }
+
+        .workout-details {
+            font-size: 0.9rem;
+            margin-bottom: 1rem;
+        }
+
+        .workout-details p {
+            margin: 0.3rem 0;
+        }
+
+        .time-left {
+            font-weight: bold;
+            color: #2ecc71;
+        }
+
+        .time-left.warning {
+            color: #e74c3c;
+            animation: pulse 1.5s infinite;
+        }
+
+        .workout-actions {
+            display: flex;
+            gap: 0.5rem;
+            margin-top: 0.5rem;
+        }
+
+        .cancel-btn {
+            background: #e74c3c;
+            color: white;
+            border: none;
+            padding: 0.5rem 1rem;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.9rem;
+            transition: background 0.3s;
+        }
+
+        .cancel-btn:hover:not(:disabled) {
+            background: #c0392b;
+        }
+
+        .cancel-btn:disabled {
+            background: #95a5a6;
+            cursor: not-allowed;
+            opacity: 0.6;
+        }
+
+        .workout-warning {
+            background: #fff3cd;
+            color: #856404;
+            padding: 0.5rem;
+            border-radius: 4px;
+            margin-top: 0.5rem;
+            text-align: center;
+            font-weight: bold;
+            font-size: 0.9rem;
+            border: 1px solid #ffeaa7;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-brand">
+            <a href="index.html"> Фитнес-клуб "Vote Energy"</a>
+        </div>
+        <button class="logout-btn" onclick="logout()">Выйти</button>
+    </nav>
+    
+    <div class="container">
+        <div class="user-info">
+            <h2>Личный кабинет</h2>
+            <div id="user-data">
+                <p class="loading">Загрузка данных пользователя...</p>
+            </div>
+        </div>
+        
+        <div class="dashboard-grid">
+                <h3 class="sub-align">Мои абонементы</h3>
+                <div id="subscriptions-list">
+                    <p class="loading">Загрузка абонементов...</p>
+                </div>
+                <div class="card-actions">
+                    <button onclick="goToBuySub()" class="primary-btn">
+                        Купить новый
+                    </button>
+                    <button onclick="refreshSubscriptions()" class="secondary-btn">
+                        Обновить
+                    </button>
+                </div>
+            </div>
+            
+            <div class="card">
+                <h3>Ближайшие тренировки</h3>
+                <div id="workouts">Загрузка...</div>
+            </div>
+            
+            <div class="card">
+                <h3>Быстрые действия</h3>
+                <button onclick="goToBooking()" style="margin-bottom: 0.5rem; width: 100%;">Записаться на тренировку</button>
+                <button onclick="goToProfile()" style="margin-bottom: 0.5rem; width: 100%;">Редактировать профиль</button>
+                <button onclick="goToPayments()" style="margin-bottom: 0.5rem; width: 100%;">История платежей</button>
+                <button onclick="goToBuyServices()" style="margin-bottom: 0.5rem; width: 100%;">Дополнительные услуги</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Проверяем, авторизован ли пользователь
+        const token = localStorage.getItem('token');
+        const user = localStorage.getItem('user');
+        
+        if (!token || !user) {
+            window.location.href = 'login.html';
+        }
+
+         // Загружаем данные пользователя
+        async function loadUserData() {
+            try {
+                const response = await fetch('http://localhost:8001/me', {
+                    headers: {
+                        'Authorization': `Bearer ${token}`
+                    }
+                });
+                
+                if (response.ok) {
+                    const userData = await response.json();
+                    document.getElementById('user-data').innerHTML = `
+                        <p><strong>ФИО:</strong> ${userData.full_name}</p>
+                        <p><strong>Email:</strong> ${userData.email}</p>
+                        <p><strong>Телефон:</strong> ${userData.phone}</p>
+                        <p><strong>Дата регистрации:</strong> ${new Date(userData.created_at).toLocaleDateString()}</p>
+                    `;
+                } else {
+                    // Если токен невалидный, делаем логаут
+                    logout();
+                }
+            } catch (error) {
+                console.error('Error loading user data:', error);
+                document.getElementById('user-data').innerHTML = '<p>Ошибка загрузки данных</p>';
+            }
+        }
+        
+        let subscriptions = [];
+
+       // Функция загрузки абонементов
+        async function loadSubscriptions() {
+            try {
+                const token = localStorage.getItem('token');
+                const user = JSON.parse(localStorage.getItem('user') || '{}');
+                
+                if (!token || !user.id) {
+                    return ;
+                }
+                
+                const response = await fetch(`http://localhost:8002/client/${user.id}`, {
+                    headers: {
+                        'Authorization': `Bearer ${token}`
+                    }
+                });
+                
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+                
+
+                subscriptions = await response.json();
+                displaySubscriptions(subscriptions);
+                
+            } catch (error) {
+                console.error('Error loading subscriptions:', error);
+                document.getElementById('subscriptions-list').innerHTML = 
+                    '<p class="error">Не удалось загрузить абонементы</p>';
+            }
+        }
+
+        // Функция для продления абонемента
+        async function extendSub(subscriptionId, subscriptionName) {
+            try {
+                const token = localStorage.getItem('token');
+                const user = JSON.parse(localStorage.getItem('user') || '{}');
+                
+                if (!token || !user.id) {
+                    alert('Необходимо авторизоваться');
+                    return;
+                }
+                
+                // Находим информацию о подписке
+                const clientSubscription = subscriptions.find(sub => sub.id === subscriptionId);
+                if (!clientSubscription) {
+                    alert('Абонемент не найден');
+                    return;
+                }
+                
+
+                // Определяем тип продления (используем duration_days из типа абонемента)
+                const duration = subscriptions[0].subscription_type?.duration_days;
+                const extendDays = (duration !== undefined ? duration : 30) + 1; 
+                
+                // Подтверждение с информацией о продлении
+                const confirmMessage = `
+        Вы уверены, что хотите продлить абонемент "${subscriptionName}"?
+
+        • Текущая дата окончания: ${new Date(clientSubscription.end_date).toLocaleDateString()}
+        • Новая дата окончания: ${new Date(new Date().getTime() + extendDays * 24 * 60 * 60 * 1000).toLocaleDateString()}
+                `.trim();
+                
+                if (!confirm(confirmMessage)) {
+                    return;
+                }
+                
+                // Отправляем запрос на сервер
+                const response = await fetch(`http://localhost:8002/subscription/renew`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${token}`
+                    },
+                    body: JSON.stringify({
+                        subscription_id: subscriptionId,
+                        client_id: user.id,
+                        extend_days: extendDays
+                    })
+                });
+                
+                if (!response.ok) {
+                    const errorText = await response.text();
+                    let errorMessage = `Ошибка ${response.status}`;
+                    try {
+                        const errorData = JSON.parse(errorText);
+                        errorMessage = errorData.detail || errorMessage;
+                    } catch (e) {
+                        errorMessage = errorText || errorMessage;
+                    }
+                    throw new Error(errorMessage);
+                }
+                
+                const result = await response.json();
+                
+                // Показываем успешное сообщение
+                const successMessage = `
+        ✅ Абонемент "${subscriptionName}" успешно продлен!
+                `.trim();
+                
+                alert(successMessage);
+                
+                // Обновляем список абонементов
+                await loadSubscriptions();
+                
+            } catch (error) {
+                console.error('Error extending subscription:', error);
+                
+                // Более информативные сообщения об ошибках
+                let errorMessage = error.message;
+                if (errorMessage.includes('Нельзя продлить неактивный абонемент')) {
+                    errorMessage = '❌ Нельзя продлить неактивный абонемент. Пожалуйста, активируйте его сначала.';
+                } else if (errorMessage.includes('Абонемент не найден')) {
+                    errorMessage = '❌ Абонемент не найден или был удален.';
+                } else if (errorMessage.includes('401')) {
+                    errorMessage = '❌ Ошибка авторизации. Пожалуйста, войдите снова.';
+                } else {
+                    errorMessage = `❌ Ошибка при продлении абонемента: ${error.message}`;
+                }
+                
+                alert(errorMessage);
+            }
+        }
+
+        // Функция деактивации абонемента
+        async function doInactive(subscriptionId) {
+            try {
+                const token = localStorage.getItem('token');
+                const user = JSON.parse(localStorage.getItem('user') || '{}');
+                
+                if (!token || !user.id) {
+                    console.error('Необходимо авторизоваться');
+                    return { success: false, message: 'Необходимо авторизоваться' };
+                }
+                
+                // Отправляем запрос на сервер для деактивации
+                const response = await fetch(`http://localhost:8002/doInactive`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${token}`
+                    },
+                    body: JSON.stringify({
+                        subscription_id: subscriptionId,
+                    })
+                });
+                
+                if (!response.ok) {
+                    const errorText = await response.text();
+                    let errorMessage = `Ошибка ${response.status}`;
+                    try {
+                        const errorData = JSON.parse(errorText);
+                        errorMessage = errorData.detail || errorMessage;
+                    } catch (e) {
+                        errorMessage = errorText || errorMessage;
+                    }
+                    throw new Error(errorMessage);
+                }
+                
+                const result = await response.json();
+                
+
+                return { success: true, data: result };
+                
+            } catch (error) {
+                console.error('Error deactivating subscription:', error);
+                
+                // Возвращаем объект с ошибкой
+                return { 
+                    success: false, 
+                    message: `Ошибка при деактивации абонемента: ${error.message}` 
+                };
+            }
+        }
+
+        // Функция отображения абонементов
+        function displaySubscriptions(subscriptions) {
+            const container = document.getElementById('subscriptions-list');
+            
+            if (!subscriptions || subscriptions.length === 0) {
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <p>У вас пока нет абонементов</p>
+                        <p>Приобретите свой первый абонемент!</p>
+                    </div>
+                `;
+                return;
+            }
+            
+            // Берем только первый абонемент
+            const firstSubscription = subscriptions[0];
+            const startDate = new Date(firstSubscription.start_date);
+            const endDate = new Date(firstSubscription.end_date);
+            const today = new Date();
+            const isActive = firstSubscription.status === 'active' && endDate >= today;
+            const daysLeft = Math.ceil((endDate - today) / (1000 * 60 * 60 * 24));
+            const isExpiringSoon = daysLeft > 0 && daysLeft <= 7;
+
+            // Получаем значения посещений из данных подписки
+            const entriesUsed = firstSubscription.entries_count || 0;
+            const entriesLimit = firstSubscription.entries_limit || 0;
+
+            const allVisitsUsed = entriesLimit > 0 && entriesUsed == entriesLimit;
+                    
+            if (!isActive) {
+                doInactive(firstSubscription.id); 
+            }
+
+            if (allVisitsUsed) {
+                doInactive(firstSubscription.id);
+            }
+                    
+            const html = `
+                <div class="subscription-item ${isActive ? 'active' : 'inactive'} ${isExpiringSoon ? 'expiring' : ''}">
+                    <div class="subscription-header">
+                        <h4>${firstSubscription.subscription_type?.name || 'Абонемент'}</h4>
+                        <div class="subscription-header-right">
+                            <span class="subscription-status ${isActive ? 'active' : 'inactive'}">
+                                ${isActive ? '✅ Активен' : '❌ Не активен'}
+                            </span>
+                            ${!isActive ? `
+                                <button class="btn-extend-subscription" onclick="extendSub(${firstSubscription.id}, '${firstSubscription.subscription_type?.name}')" 
+                                        title="Продлить абонемент">
+                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                        <path d="M12 5V19" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                                        <path d="M5 12H19" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                                    </svg>
+                                </button>
+                            ` : ''}
+                        </div>
+                    </div>
+                    
+                    <div class="subscription-details">
+                        <p><strong>Цена:</strong> ${firstSubscription.subscription_type?.price || 0} ₽</p>
+                        <p><strong>Период:</strong> ${startDate.toLocaleDateString('ru-RU')} - ${endDate.toLocaleDateString('ru-RU')}</p>
+                        
+                        ${isActive ? `
+                            <p><strong>Осталось дней:</strong> <span class="days-left ${isExpiringSoon ? 'warning' : ''}">${daysLeft}</span></p>
+                            <p><strong>Посещений:</strong> ${firstSubscription.entries_count || 0} / ${firstSubscription.entries_limit || '∞'}</p>
+                        ` : ''}
+                        
+                        <p><strong>Зоны:</strong> ${firstSubscription.subscription_type?.zone_access || 'Все зоны'}</p>
+                    </div>
+                    
+                    ${isActive && daysLeft <= 3 ? `
+                        <div class="subscription-warning">
+                            Абонемент скоро истекает!
+                        </div>
+                    ` : ''}
+                </div>
+            `;
+            
+            container.innerHTML = html;
+        }
+
+        async function loadWorkouts() {
+            try {
+                const token = localStorage.getItem('token');
+                const user = JSON.parse(localStorage.getItem('user') || '{}');
+                
+                if (!token || !user.id) {
+                    document.getElementById('workouts').innerHTML = '<p>Ошибка авторизации</p>';
+                    return;
+                }
+                
+                // Получаем сегодняшнюю дату и дату через 7 дней
+                const today = new Date().toISOString().split('T')[0];
+                const nextWeek = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+                
+                const response = await fetch(
+                    `http://localhost:8003/schedule/client/${user.id}?date_from=${today}&date_to=${nextWeek}&status=scheduled`,
+                    {
+                        headers: {
+                            'Authorization': `Bearer ${token}`
+                        }
+                    }
+                );
+                
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+                
+                const workouts = await response.json();
+                displayWorkouts(workouts);
+                
+            } catch (error) {
+                console.error('Error loading workouts:', error);
+                document.getElementById('workouts').innerHTML = 
+                    '<p class="error">Не удалось загрузить тренировки</p>';
+            }
+        }
+
+        // Функция отображения тренировок
+        function displayWorkouts(workouts) {
+            const container = document.getElementById('workouts');
+            
+            if (!workouts || workouts.length === 0) {
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <p> У вас нет запланированных тренировок</p>
+                        <p>Запишитесь на первую тренировку!</p>
+                    </div>
+                `;
+                return;
+            }
+            
+            // Сортируем по дате (ближайшие сверху)
+            const sortedWorkouts = [...workouts].sort((a, b) => {
+                const aDate = new Date(a.start_time);
+                const bDate = new Date(b.start_time);
+                return aDate - bDate;
+            });
+            
+            let html = '<div class="workout-items">';
+            
+            sortedWorkouts.forEach((workout, index) => {
+                const startTimeUTC = new Date(workout.start_time);
+                const endTimeUTC = new Date(workout.end_time);
+
+                const startTime = new Date(startTimeUTC.getTime() + (5 * 60 * 60 * 1000));
+                const endTime = new Date(endTimeUTC.getTime() + (5 * 60 * 60 * 1000))
+
+                const now = new Date();
+                const hoursUntil = Math.ceil((startTime - now) / (1000 * 60 * 60));
+                const isSoon = hoursUntil <= 24;
+                const isToday = startTime.toDateString() === now.toDateString();
+                
+                // Форматируем время
+                const formattedDate = startTime.toLocaleDateString('ru-RU', {
+                    weekday: 'short',
+                    day: 'numeric',
+                    month: 'short'
+                });
+                
+                const formattedTime = startTime.toLocaleTimeString('ru-RU', {
+                    hour: '2-digit',
+                    minute: '2-digit'
+                });
+                
+                const duration = Math.round((endTime - startTime) / (1000 * 60)); // в минутах
+                
+                html += `
+                    <div class="workout-item ${isSoon ? 'soon' : ''} ${isToday ? 'today' : ''}">
+                        <div class="workout-header">
+                            <h4>${workout.workout_type}</h4>
+                            <span class="workout-time-badge">
+                                ${isToday ? ' Сегодня' : formattedDate}
+                            </span>
+                        </div>
+                        
+                        <div class="workout-details">
+                            <p><strong> Дата:</strong> ${startTime.toLocaleDateString('ru-RU')}</p>
+                            <p><strong> Время:</strong> ${formattedTime} (${duration} мин.)</p>
+                            <p><strong> Тренер:</strong> ${workout.employee_name || 'Не указан'}</p>
+                            
+                            ${hoursUntil > 0 ? `
+                                <p><strong> До начала:</strong> 
+                                    <span class="time-left ${isSoon ? 'warning' : ''}">
+                                        ${hoursUntil < 24 ? 
+                                            `${hoursUntil} ч.` : 
+                                            `${Math.ceil(hoursUntil / 24)} дн.`
+                                        }
+                                    </span>
+                                </p>
+                            ` : ''}
+                            
+                            ${workout.notes ? `<p><strong> Примечание:</strong> ${workout.notes}</p>` : ''}
+                        </div>
+                        
+                        <div class="workout-actions">
+                            <button onclick="cancelWorkout(${workout.id})" class="cancel-btn" ${hoursUntil < 2 ? 'disabled' : ''}>
+                                Отменить
+                            </button>
+                        </div>
+                        
+                        ${isSoon ? `
+                            <div class="workout-warning">
+                                 Тренировка скоро начнется!
+                            </div>
+                        ` : ''}
+                    </div>
+                `;
+            });
+            
+            html += '</div>';
+            container.innerHTML = html;
+        }
+
+        // Функция отмены тренировки
+        async function cancelWorkout(workoutId) {
+            if (!confirm('Вы уверены, что хотите отменить тренировку?')) {
+                return;
+            }
+            
+            try {
+                const token = localStorage.getItem('token');
+                const user = JSON.parse(localStorage.getItem('user') || '{}');
+                
+                const response = await fetch(
+                    `http://localhost:8003/schedule/${workoutId}/cancel?client_id=${user.id}`,
+                    {
+                        method: 'POST',
+                        headers: {
+                            'Authorization': `Bearer ${token}`
+                        }
+                    }
+                );
+                
+                if (!response.ok) {
+                    const errorData = await response.json();
+                    throw new Error(errorData.detail || 'Ошибка отмены');
+                }
+                
+                const result = await response.json();
+                alert('✅ ' + result.message);
+                
+                // Обновляем список тренировок
+                loadWorkouts();
+                
+            } catch (error) {
+                console.error('Error cancelling workout:', error);
+                alert('❌ ' + (error.message || 'Не удалось отменить тренировку'));
+            }
+        }
+
+        // Функция перехода на страницу покупки
+        function goToBuySub() {
+            window.location.href = 'subbuy.html';
+        }
+
+        // Функция обновления списка абонементов
+        function refreshSubscriptions() {
+            const container = document.getElementById('subscriptions-list');
+            container.innerHTML = '<p class="loading">Обновление...</p>';
+            loadSubscriptions();
+        }
+
+        async function loadDashboardData() {
+            const token = localStorage.getItem('token');
+            const savedUser = localStorage.getItem('user');
+            
+            if (!token || !savedUser) {
+                window.location.href = '/login';
+                return;
+            }
+
+            const user = JSON.parse(savedUser);
+            setUser(user);
+            
+            // Загружаем данные параллельно
+            await Promise.all([
+                loadUserData(),
+                loadSubscriptions(),  
+                loadWorkouts()   
+            ]);
+        }
+
+        
+        function logout() {
+            localStorage.removeItem('token');
+            localStorage.removeItem('user');
+            window.location.href = 'index.html';
+        }
+        
+        function goToBooking() {
+            window.location.href = 'booking.html';
+        }
+        
+        function goToProfile() {
+            window.location.href = 'profile.html';
+        }
+        
+        function goToPayments() {
+            window.location.href = 'payments.html';
+        }
+
+        function goToBuyServices() {
+            window.location.href = 'services.html';
+        }
+        
+        
+        // Загружаем данные при загрузке страницы
+        window.addEventListener('load', () => {
+            loadUserData();
+            loadSubscriptions();
+            loadWorkouts();
+        });
+    </script>
+</body>
+</html>
