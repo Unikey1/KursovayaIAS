@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel
 from datetime import datetime, date, timedelta
 from typing import List, Optional
@@ -7,12 +7,27 @@ import os
 import redis
 import json
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from prometheus_client import generate_latest, CONTENT_TYPE_LATEST, Counter, Histogram
+import time
 
 app = FastAPI(
     title="Services & Payments Service - Fitness Club",
     description="Микросервис для управления услугами и платежами",
     version="1.0.0"
+)
+
+# Создаем метрики
+REQUEST_COUNT = Counter(
+    'fastapi_requests_total',
+    'Total HTTP Requests',
+    ['method', 'endpoint', 'status_code']
+)
+
+REQUEST_LATENCY = Histogram(
+    'fastapi_request_duration_seconds',
+    'HTTP request duration in seconds',
+    ['method', 'endpoint']
 )
 
 # Настройка CORS с более широкими настройками
@@ -25,6 +40,34 @@ app.add_middleware(
     expose_headers=["*"],
     max_age=3600,
 )
+
+# Middleware для метрик
+@app.middleware("http")
+async def add_prometheus_middleware(request: Request, call_next):
+    start_time = time.time()
+    response = await call_next(request)
+    process_time = time.time() - start_time
+    
+    REQUEST_COUNT.labels(
+        method=request.method,
+        endpoint=request.url.path,
+        status_code=response.status_code
+    ).inc()
+    
+    REQUEST_LATENCY.labels(
+        method=request.method,
+        endpoint=request.url.path
+    ).observe(process_time)
+    
+    return response
+
+# Эндпоинт для метрик
+@app.get("/metrics")
+async def metrics():
+    return Response(
+        content=generate_latest(),
+        media_type=CONTENT_TYPE_LATEST
+    )
 
 # Добавьте обработчик OPTIONS для всех путей
 @app.options("/{path:path}")

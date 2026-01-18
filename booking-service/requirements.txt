@@ -6,4 +6,5 @@ passlib[bcrypt]==1.7.4
 python-dateutil==2.8.2 
 redis==5.0.1
 python-dotenv==1.0.0
-email-validator==2.1.0  # ДОБАВЛЯЕМ ЭТУ СТРОЧКУ!
+email-validator==2.1.0  
+prometheus-client

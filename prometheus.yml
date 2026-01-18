@@ -1,0 +1,35 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # Мониторинг каждого микросервиса
+  - job_name: 'auth-service'
+    static_configs:
+      - targets: ['auth-service:8000']
+    metrics_path: '/metrics'
+
+  - job_name: 'subscription-service'
+    static_configs:
+      - targets: ['subscription-service:8000']
+    metrics_path: '/metrics'
+
+  - job_name: 'booking-service'
+    static_configs:
+      - targets: ['booking-service:8000']
+    metrics_path: '/metrics'
+
+  - job_name: 'services-service'
+    static_configs:
+      - targets: ['services-service:8000']
+    metrics_path: '/metrics'
+
+  - job_name: 'employees-service'
+    static_configs:
+      - targets: ['employees-service:8000']
+    metrics_path: '/metrics'
+
+  # Мониторинг самого Prometheus
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
